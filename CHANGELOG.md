@@ -2,6 +2,16 @@
 
 v1.1.1 是首个公开 GitHub Release；此前版本为开发历史。下载、安装与验证范围见 [v1.1.1 发布说明](docs/RELEASE-1.1.1.md)。
 
+## 1.3.11 — 内存压缩与性能优化（2026-12-01，进行中）
+
+发布说明见 [v1.3.11 说明](docs/RELEASE-1.3.11.md)，分批实测数据见 [性能优化分批记录](docs/PERF-2026-12-01.md)。
+
+- **Batch 1（后端渲染与事务/状态快赢）**：
+  - `renderer.py` / `analyzer.py`：`superellipse_mask` 与椭圆 IoU 改为 1D 轴向广播并缓存遮罩，`make_plate` 亮度计算移出尺寸循环（`glyph` 9 档渲染 `291.5 → 32.1 ms`，`plate-rounded` 1024 px 峰值 RSS `600.6 → 149.6 MB`）。
+  - `engine.py` / `transaction.py`：复用已读目标文件状态、缓存已校验目录树、`ops == []` 时跳过后续 4 遍冗余全量哈希校验，并跳过无变更时的第 2 次 `cache_valid()`。
+  - `desktop.py`：新增 `[Desktop Entry]` 轻量主段扫描与单次扫描内 `shutil.which` 缓存（162 个 `.desktop` 解析 `32.7 → 8.3 ms`）。
+  - `engine.py`：移除 `manifest.json` 死字段 `items[*].renders` 并改用紧凑 JSON 序列化 `manifest.json` / `last-run-apps.json`。
+
 ## 1.3.10 — 已排除图标显示排除原因（2026-11-23）
 
 发布说明见 [v1.3.10 说明](docs/RELEASE-1.3.10.md)。

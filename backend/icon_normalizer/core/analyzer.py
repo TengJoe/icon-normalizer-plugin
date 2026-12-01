@@ -121,8 +121,9 @@ def analyze(img: Image.Image) -> IconMetrics:
     x0, y0, x1, y1 = core
     mask = alpha[y0:y1, x0:x1] > CORE_ALPHA
     h, w = mask.shape
-    yy, xx = np.mgrid[:h, :w]
-    ellipse = ((xx + 0.5 - w / 2) / (w / 2)) ** 2 + ((yy + 0.5 - h / 2) / (h / 2)) ** 2 <= 1
+    hx = ((np.arange(w, dtype=np.float64) + 0.5 - w / 2) / (w / 2)) ** 2
+    hy = ((np.arange(h, dtype=np.float64) + 0.5 - h / 2) / (h / 2)) ** 2
+    ellipse = (hy[:, None] + hx[None, :]) <= 1
     ellipse_iou = float((mask & ellipse).sum() / (mask | ellipse).sum())
     ix = min(w - 1, max(0, round(w * 0.08)))
     iy = min(h - 1, max(0, round(h * 0.08)))

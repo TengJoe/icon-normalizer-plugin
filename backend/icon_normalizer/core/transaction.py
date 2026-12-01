@@ -101,8 +101,22 @@ class TransactionStore:
         self.finalize = finalize
 
     # ---------- guards ----------
-    def allowed(self, path: Path) -> Path:
-        p = safe_path(path)
+    def allowed(self, path: Path, verified_dirs: set[Path] | None = None) -> Path:
+        p = Path(path).absolute()
+        if verified_dirs is None:
+            p = safe_path(p)
+        else:
+            if p.is_symlink():
+                raise ValueError(f"Refusing to write through symlink: {p}")
+            parent = p.parent
+            if parent not in verified_dirs:
+                for candidate in (parent, *parent.parents):
+                    if candidate in verified_dirs:
+                        break
+                    if candidate.is_symlink():
+                        raise ValueError(f"Refusing to write through symlink: {candidate}")
+                verified_dirs.add(parent)
+                verified_dirs.update(parent.parents)
         for root in self.roots:
             if p == root.path or root.path in p.parents:
                 return p
@@ -129,8 +143,12 @@ class TransactionStore:
 
         Returns ``(operations_applied, changed_under_first_root)``.
         """
-        guards = {self.allowed(path): digest for path, digest in (expected_before or {}).items()}
-        self._verify_expected(guards)
+        verified_dirs: set[Path] = set()
+        guards = {
+            self.allowed(path, verified_dirs): digest
+            for path, digest in (expected_before or {}).items()
+        }
+        self._verify_expected(guards, verified_dirs)
         all_changes: dict[Path, bytes | None] = dict(changes)
         if committed_last is not None:
             all_changes[committed_last[0]] = committed_last[1]
@@ -138,7 +156,7 @@ class TransactionStore:
         payloads: list[bytes | None] = []
         theme_root = self.roots[0].path if self.roots else None
         for path, data in all_changes.items():
-            p = self.allowed(path)
+            p = self.allowed(path, verified_dirs)
             before = p.read_bytes() if p.exists() else None
             guards.setdefault(p, sha_hex(before))
             if before == data:
@@ -151,19 +169,22 @@ class TransactionStore:
                 "before_mode": stat.S_IMODE(p.stat().st_mode) if p.exists() else 0o644,
             })
             payloads.append(data)
+        if not ops:
+            if self.finalize is not None:
+                self.finalize(False)
+            return 0, False
         changed_theme = False
-        self._verify_expected(guards)
-        if ops:
-            journal = {"ops": [{k: v for k, v in op.items()} for op in ops]}
-            atomic_write(self.journal_path, _json_bytes(journal), 0o600)
+        self._verify_expected(guards, verified_dirs)
+        journal = {"ops": [{k: v for k, v in op.items()} for op in ops]}
+        atomic_write(self.journal_path, _json_bytes(journal), 0o600)
         attempted: list[dict[str, object]] = []
         try:
             # Journal creation itself can yield to an unrelated writer. Include
             # unchanged/reused outputs, not just files in the change-set.
-            self._verify_expected(guards)
+            self._verify_expected(guards, verified_dirs)
             for op, data in zip(ops, payloads):
                 p = Path(str(op["path"]))
-                self._verify_expected({p: guards[p]})
+                self._verify_expected({p: guards[p]}, verified_dirs)
                 # Include a write that replaces successfully but fails fsync.
                 attempted.append(op)
                 if data is None:
@@ -174,28 +195,30 @@ class TransactionStore:
                 if theme_root is not None and self.under_root(p, theme_root):
                     changed_theme = True
                 guards[p] = sha_hex(data)
-            self._verify_expected(guards)
+            self._verify_expected(guards, verified_dirs)
             if self.finalize is not None:
                 self.finalize(changed_theme)
-            self._verify_expected(guards)
-            if ops:
-                durable_unlink(self.journal_path)
+            self._verify_expected(guards, verified_dirs)
+            durable_unlink(self.journal_path)
         except Exception:
-            if ops:
-                # Only attempted writes belong to this process's rollback.
-                # Never replay an untouched file modified by another writer.
-                if attempted:
-                    atomic_write(self.journal_path, _json_bytes({"ops": attempted}), 0o600)
-                    self.recover()
-                else:
-                    durable_unlink(self.journal_path)
+            # Only attempted writes belong to this process's rollback.
+            # Never replay an untouched file modified by another writer.
+            if attempted:
+                atomic_write(self.journal_path, _json_bytes({"ops": attempted}), 0o600)
+                self.recover()
+            else:
+                durable_unlink(self.journal_path)
             raise
         return len(ops), changed_theme
 
-    def _verify_expected(self, expected: Mapping[Path, str | None]) -> None:
+    def _verify_expected(
+        self, expected: Mapping[Path, str | None], verified_dirs: set[Path] | None = None
+    ) -> None:
+        if verified_dirs is None:
+            verified_dirs = set()
         conflicts = []
         for path, digest in expected.items():
-            p = self.allowed(path)
+            p = self.allowed(path, verified_dirs)
             current = p.read_bytes() if p.exists() else None
             if sha_hex(current) != digest:
                 conflicts.append(conflict(p, digest, reason="changed_since_inspection"))

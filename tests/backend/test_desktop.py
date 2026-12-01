@@ -122,6 +122,27 @@ class TestCollect(unittest.TestCase):
             roots = application_roots(Path("/home/test"), data_dirs="/usr/share")
         self.assertEqual(roots[0], Path("/tmp/custom-xdg-data/applications"))
 
+    def test_fast_scanner_falls_back_on_continuation_and_duplicate_section(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            apps = Path(tmp) / "apps"
+            apps.mkdir()
+            (apps / "cont.desktop").write_text(
+                "[Desktop Entry]\nType=Application\nName=Cont\n"
+                "Exec=/usr/bin/true\n  --flag\nIcon=cont-icon\n",
+                encoding="utf-8",
+            )
+            (apps / "dup.desktop").write_text(
+                "[Desktop Entry]\nType=Application\nName=Dup1\nExec=/usr/bin/true\nIcon=dup-a\n"
+                "[Desktop Entry]\nIcon=dup-b\n",
+                encoding="utf-8",
+            )
+            grouped, _counts, errors = collect_desktop_entries(
+                "GNOME", Path(tmp), application_dirs=[str(apps)]
+            )
+            self.assertEqual(errors, [])
+            self.assertIn("cont-icon", grouped)
+            self.assertIn("dup-b", grouped)
+
 
 if __name__ == "__main__":
     unittest.main()

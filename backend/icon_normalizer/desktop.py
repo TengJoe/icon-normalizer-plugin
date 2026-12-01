@@ -50,7 +50,26 @@ def application_roots(
     return [d / "applications" for d in unique]
 
 
-def entry_visibility(entry: dict[str, str], desktop: str) -> str:
+_DESKTOP_KEYS = frozenset({
+    "Type", "Hidden", "NoDisplay", "OnlyShowIn", "NotShowIn",
+    "TryExec", "Exec", "DBusActivatable", "Icon", "Name",
+})
+
+
+def _which_cached(cmd: str, cache: dict[str, str | None] | None) -> str | None:
+    if cache is None:
+        return shutil.which(cmd)
+    if cmd not in cache:
+        cache[cmd] = shutil.which(cmd)
+    return cache[cmd]
+
+
+def entry_visibility(
+    entry: dict[str, str],
+    desktop: str,
+    *,
+    _which_cache: dict[str, str | None] | None = None,
+) -> str:
     """Classify a desktop entry for the current desktop; '' means visible."""
     if entry.get("Hidden", "false").lower() == "true":
         return "hidden"
@@ -64,14 +83,14 @@ def entry_visibility(entry: dict[str, str], desktop: str) -> str:
     if active & deny:
         return "not_show_in_current_desktop"
     try_exec = entry.get("TryExec")
-    if try_exec and not shutil.which(try_exec):
+    if try_exec and not _which_cached(try_exec, _which_cache):
         return "tryexec_missing"
     # Check command presence without executing it. D-Bus activatable entries may omit Exec.
     try:
         argv = shlex.split(entry.get("Exec", ""))
     except ValueError:
         return "invalid_exec"
-    if argv and not shutil.which(argv[0]):
+    if argv and not _which_cached(argv[0], _which_cache):
         return "exec_missing"
     if not argv and entry.get("DBusActivatable", "false").lower() != "true":
         return "exec_missing"
@@ -137,6 +156,45 @@ class DesktopScanError(ValueError):
     """One or more desktop files could not be parsed."""
 
 
+def _read_desktop_entry_configparser(text: str) -> dict[str, str]:
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    parser.optionxform = str  # type: ignore[assignment]
+    parser.read_string(text)
+    return dict(parser["Desktop Entry"])
+
+
+def _read_desktop_entry_fast(path: Path) -> dict[str, str]:
+    text = path.read_text(encoding="utf-8")
+    entry: dict[str, str] = {}
+    in_main = False
+    seen_main = False
+    for raw_line in text.splitlines():
+        if raw_line[:1] in (" ", "\t") and in_main:
+            return _read_desktop_entry_configparser(text)
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            if line == "[Desktop Entry]":
+                if seen_main:
+                    return _read_desktop_entry_configparser(text)
+                in_main = True
+                seen_main = True
+            elif in_main:
+                break
+            continue
+        if in_main:
+            if "=" not in raw_line:
+                return _read_desktop_entry_configparser(text)
+            key, value = raw_line.split("=", 1)
+            key = key.strip()
+            if key in _DESKTOP_KEYS:
+                entry[key] = value.strip()
+    if not seen_main:
+        raise KeyError("Desktop Entry")
+    return entry
+
+
 def collect_desktop_entries(
     desktop: str,
     home: Path,
@@ -158,6 +216,7 @@ def collect_desktop_entries(
     grouped: dict[str, list[DesktopRef]] = {}
     counts = ScanCounters()
     errors: list[dict[str, str]] = []
+    which_cache: dict[str, str | None] = {}
     for root in roots:
         if not root.exists():
             continue
@@ -168,11 +227,8 @@ def collect_desktop_entries(
                 continue
             seen.add(app_id)
             counts.effective_entries += 1
-            parser = configparser.ConfigParser(interpolation=None, strict=False)
-            parser.optionxform = str  # type: ignore[assignment]
             try:
-                parser.read(path, encoding="utf-8")
-                entry = dict(parser["Desktop Entry"])
+                entry = _read_desktop_entry_fast(path)
             except Exception as exc:
                 errors.append({"desktop_path": str(path), "error": str(exc)})
                 continue
@@ -184,7 +240,7 @@ def collect_desktop_entries(
             if entry.get("Type") != "Application":
                 counts.not_application += 1
                 continue
-            status = entry_visibility(entry, desktop)
+            status = entry_visibility(entry, desktop, _which_cache=which_cache)
             setattr(counts, status, getattr(counts, status) + 1)
             if status in ("hidden", "no_display"):
                 continue

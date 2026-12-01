@@ -43,7 +43,7 @@ from .classification import (
     lookup_rule_ex,
     resolve_rule,
 )
-from .renderer import normalize
+from .renderer import _glyph_is_dark_plate, normalize
 from .resolver import IconResolver, load_image, resolve_source
 from .transaction import ProtectedRoot, TransactionStore
 
@@ -581,9 +581,12 @@ class Engine:
     ) -> dict[int, tuple[bytes, dict[str, Any]]]:
         img, _meta = load_image(path)
         policy = self.config.policy
+        plate_dark = _glyph_is_dark_plate(img) if cls == "glyph" else None
         out: dict[int, tuple[bytes, dict[str, Any]]] = {}
         for n in sizes:
-            image, info = normalize(img, metrics, cls, n, policy.target, policy.inner)
+            image, info = normalize(
+                img, metrics, cls, n, policy.target, policy.inner, plate_dark=plate_dark
+            )
             out[n] = (_png_bytes(image), info.as_dict())
         return out
 
@@ -604,6 +607,10 @@ class Engine:
         for n in sizes:
             target = self.theme_dir / f"{n}x{n}" / "apps" / f"{output_name}.png"
             prior_sha = prior_files.get(str(target))
+            if prior_sha is not None and target in expected_before:
+                if not (reusable and expected_before[target] is not None):
+                    missing.append(n)
+                continue
             current = target.read_bytes() if target.is_file() else None
             self._remember_before(expected_before, target, current)
             if current is not None and prior_sha is None:
@@ -632,19 +639,16 @@ class Engine:
         prior = record.prior
         prior_files = (prior or {}).get("files", {})
         files: dict[str, str] = {}
-        renders: dict[str, dict[str, Any]] = {}
         for n in sizes:
             target = self.theme_dir / f"{n}x{n}" / "apps" / f"{record.output_name}.png"
             current = target.read_bytes() if target.is_file() else None
             self._remember_before(expected_before, target, current)
             if record.reusable and current is not None:
                 result = current
-                renders[str(n)] = (prior or {}).get("renders", {}).get(str(n), {})
             else:
                 if n not in rendered:
                     raise RuntimeError(f"Render output missing for {target}")
                 result = rendered[n][0]
-                renders[str(n)] = rendered[n][1]
             files[str(target)] = sha_hex(result) or ""
             if current != result:
                 changes[target] = result
@@ -654,7 +658,6 @@ class Engine:
             "source_sha256": digest,
             "class": cls,
             "files": files,
-            "renders": renders,
             "names": record.names,
         }
         if not Path(icon).is_absolute():
@@ -774,7 +777,6 @@ class Engine:
             "source_sha256": digest,
             "class": None,
             "files": {},
-            "renders": {},
             "names": row["names"],
         }
 
@@ -842,7 +844,9 @@ class Engine:
                 },
             }
             result.changes[baseline_path] = json.dumps(baseline, ensure_ascii=False, indent=2).encode()
-        manifest_bytes = json.dumps(result.manifest, ensure_ascii=False, indent=2).encode()
+        manifest_bytes = json.dumps(
+            result.manifest, ensure_ascii=False, separators=(",", ":")
+        ).encode()
         opcount, _changed = self.store.commit(
             result.changes, committed_last=(self.state_dir / "manifest.json", manifest_bytes),
             expected_before=result.expected_before,
@@ -875,7 +879,8 @@ class Engine:
         # A committed file transaction is not a committed theme switch: report the
         # activation outcome so callers cannot mistake "rendered" for "live".
         payload["theme_activation"] = activation
-        payload["summary"]["cache_valid"] = self.cache_valid()
+        if opcount > 0:
+            payload["summary"]["cache_valid"] = self.cache_valid()
         payload["summary"]["active_theme"] = gsettings.current_icon_theme(self.config.settings)
         payload["summary"]["theme_active"] = payload["summary"]["active_theme"] == self.theme_name
         previous = self.state_dir / "last-run.json"
@@ -916,7 +921,9 @@ class Engine:
         # nothing beyond the small record. Callers still receive the full
         # payload; only the on-disk copy is split.
         apps_path = self.state_dir / "last-run-apps.json"
-        apps_blob = json.dumps(payload.get("apps", []), ensure_ascii=False, indent=2).encode()
+        apps_blob = json.dumps(
+            payload.get("apps", []), ensure_ascii=False, separators=(",", ":")
+        ).encode()
         if not apps_path.exists() or apps_path.read_bytes() != apps_blob:
             atomic_write(apps_path, apps_blob, 0o600)
         return payload

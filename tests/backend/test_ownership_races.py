@@ -189,6 +189,12 @@ class TransactionRaces(unittest.TestCase):
         self.assertEqual(self.b.read_bytes(), b'external')
         self.assertFalse(self.store.journal_path.exists())
 
+    def test_noop_commit_verifies_once_and_skips_journal_passes(self):
+        with patch.object(self.store, '_verify_expected', wraps=self.store._verify_expected) as spy:
+            ops, changed = self.store.commit({self.a: b'old-a'}, expected_before=self.guards)
+        self.assertEqual((ops, changed), (0, False))
+        self.assertEqual(spy.call_count, 1)
+
 
 if __name__ == '__main__':
     unittest.main()

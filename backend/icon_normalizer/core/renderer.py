@@ -8,6 +8,7 @@ faithful to the source instead of accumulating resampling error.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import functools
 from typing import Any
 
 import numpy as np
@@ -69,42 +70,54 @@ def fit_original(img: Image.Image, size: int) -> Image.Image:
     return out
 
 
+@functools.lru_cache(maxsize=64)
+def _superellipse_mask_cached(size: int, exponent: int = SQUIRCLE_EXPONENT) -> Image.Image:
+    res = max(size * 4, 256)
+    half = res / 2
+    axis = abs((np.arange(res, dtype=np.float64) + 0.5 - half) / half) ** exponent
+    mask = (axis[:, None] + axis[None, :]) <= 1
+    return Image.fromarray(mask.astype("uint8") * 255).resize(
+        (size, size), Image.Resampling.LANCZOS
+    )
+
+
 def superellipse_mask(size: int, exponent: int = SQUIRCLE_EXPONENT) -> Image.Image:
     """Anti-aliased squircle alpha mask.
 
     Supersampling gives smooth edges at small output sizes; exponent 4 is a
     squircle, exponent 5 approaches a circle while keeping flat sides.
     """
-    res = max(size * 4, 256)
-    yy, xx = np.mgrid[:res, :res]
-    mask = (
-        (abs((xx + 0.5 - res / 2) / (res / 2)) ** exponent)
-        + (abs((yy + 0.5 - res / 2) / (res / 2)) ** exponent)
-        <= 1
-    )
-    return Image.fromarray(mask.astype("uint8") * 255).resize(
-        (size, size), Image.Resampling.LANCZOS
-    )
+    return _superellipse_mask_cached(size, exponent).copy()
 
 
-def make_plate(size: int, glyph: Image.Image) -> tuple[Image.Image, str]:
+def _glyph_is_dark_plate(glyph: Image.Image) -> bool:
+    arr = np.asarray(glyph, dtype=np.float64) / 255
+    weights = arr[:, :, 3]
+    lum = (arr[:, :, :3] @ np.array([0.2126, 0.7152, 0.0722]) * weights).sum() / max(
+        float(weights.sum()), 1.0
+    )
+    return bool(lum > 0.55)
+
+
+def make_plate(
+    size: int, glyph: Image.Image, *, dark: bool | None = None
+) -> tuple[Image.Image, str]:
     """Frosted squircle plate whose tone adapts to the glyph's luminance.
 
     Light glyphs sit on a dark plate, dark glyphs on a light plate; the tint is
     an alpha-weighted Rec.709 luminance decision at the 0.55 threshold.
     """
-    arr = np.asarray(glyph).astype(float) / 255
-    weights = arr[:, :, 3]
-    lum = (arr[:, :, :3] @ np.array([0.2126, 0.7152, 0.0722]) * weights).sum() / max(
-        weights.sum(), 1
-    )
-    dark = lum > 0.55
+    if dark is None:
+        dark = _glyph_is_dark_plate(glyph)
     top, bottom = ((58, 58, 62), (32, 32, 36)) if dark else ((248, 248, 250), (228, 228, 232))
-    data = np.zeros((size, size, 4), dtype=np.uint8)
-    for y in range(size):
-        t = y / max(size - 1, 1)
-        data[y, :, :3] = [round(top[c] + (bottom[c] - top[c]) * t) for c in range(3)]
-    data[:, :, 3] = np.asarray(superellipse_mask(size))
+    data = np.empty((size, size, 4), dtype=np.uint8)
+    denom = max(size - 1, 1)
+    ys = [y / denom for y in range(size)]
+    for c in range(3):
+        span = bottom[c] - top[c]
+        col = np.array([round(top[c] + span * t) for t in ys], dtype=np.uint8)
+        data[:, :, c] = col[:, None]
+    data[:, :, 3] = np.asarray(_superellipse_mask_cached(size))
     return Image.fromarray(data), ("dark" if dark else "light")
 
 
@@ -115,6 +128,8 @@ def normalize(
     size: int = 256,
     target: float = 0.88,
     inner: float = 0.72,
+    *,
+    plate_dark: bool | None = None,
 ) -> tuple[Image.Image, RenderInfo]:
     """Render one normalized candidate of ``size`` pixels.
 
@@ -137,12 +152,12 @@ def normalize(
     scale = min(scale, safe)
     plate_kind: str | None = None
     if cls == "glyph":
-        plate, plate_kind = make_plate(target_px, img)
+        plate, plate_kind = make_plate(target_px, img, dark=plate_dark)
         origin = (size - target_px) // 2
         shadow = Image.new("RGBA", (size, size))
         alpha = Image.new("L", (size, size))
         alpha.paste(
-            superellipse_mask(target_px), (origin, origin + max(1, round(size * 0.01)))
+            _superellipse_mask_cached(target_px), (origin, origin + max(1, round(size * 0.01)))
         )
         shadow.putalpha(
             alpha.point(lambda v: round(v * SHADOW_ALPHA)).filter(
@@ -155,7 +170,7 @@ def normalize(
     if cls == "plate-rounded":
         # Keep the artwork but replace its silhouette with a squircle: a
         # square-cornered plate reads as broken on a rounded desktop grid.
-        silhouette = superellipse_mask(max(crop.width, crop.height)).resize(
+        silhouette = _superellipse_mask_cached(max(crop.width, crop.height)).resize(
             (crop.width, crop.height), Image.Resampling.LANCZOS)
         rounded = crop.copy()
         rounded.putalpha(ImageChops.multiply(crop.getchannel("A"), silhouette))
