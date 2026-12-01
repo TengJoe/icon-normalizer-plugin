@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from dataclasses import replace
 from pathlib import Path
@@ -19,6 +20,27 @@ YARU_ACCENTS = {
     "orange": "", "red": "red", "pink": "magenta", "purple": "purple",
     "slate": "sage", "brown": "wartybrown",
 }
+
+
+def default_icon_search_paths(home: Path) -> list[str]:
+    """Return XDG icon search paths without constructing a Gtk.IconTheme."""
+    override = os.environ.get("ICON_NORMALIZER_ICON_SEARCH_PATH")
+    if override:
+        return [p for p in override.split(":") if p]
+    data_home = Path(os.environ.get("XDG_DATA_HOME") or home / ".local" / "share")
+    data_dirs = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+    candidates = [
+        home / ".icons",
+        data_home / "icons",
+        *[Path(p) / "icons" for p in data_dirs.split(":") if p],
+        Path("/usr/share/pixmaps"),
+    ]
+    seen: list[str] = []
+    for candidate in candidates:
+        text = str(candidate)
+        if text not in seen:
+            seen.append(text)
+    return seen
 
 
 def resolve_system_variant(base_theme: str, prefer_dark: bool, accent: str,

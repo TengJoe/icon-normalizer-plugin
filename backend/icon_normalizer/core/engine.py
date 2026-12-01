@@ -48,6 +48,10 @@ from .resolver import IconResolver, load_image, resolve_source
 from .transaction import ProtectedRoot, TransactionStore
 
 _THEME_NAME_RE = re.compile(r"[A-Za-z0-9_.+-]+")
+_ANALYSIS_CODE_SHA = (
+    sha_hex(Path(__file__).with_name("classification.py").read_bytes())
+    + sha_hex(Path(__file__).with_name("analyzer.py").read_bytes())
+)
 
 
 def default_max_workers(scheduled: bool = False) -> int:
@@ -144,8 +148,7 @@ class Engine:
                 self.policy_sha
                 + canonical_json(config.overrides)
                 + canonical_json(config.user_rules)
-                + sha_hex(Path(__file__).with_name("classification.py").read_bytes())
-                + sha_hex(Path(__file__).with_name("analyzer.py").read_bytes())
+                + _ANALYSIS_CODE_SHA
             ).encode()
         )
 

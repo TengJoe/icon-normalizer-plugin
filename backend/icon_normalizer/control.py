@@ -22,6 +22,7 @@ from . import protocol as P
 from . import service_control
 from .config_store import (
     ConfigStore,
+    atomic_write,
     load_overrides,
     read_json_file,
     write_json_file,
@@ -33,13 +34,9 @@ from . import renderer_owner
 if TYPE_CHECKING:
     from .core.engine import Engine
 from .errors import EXIT_BUSY, EXIT_OK, EXIT_OTHER, ProtocolError, reject
-from .gsettings import default_base_theme, load_interface_settings, finish_pending_theme, read_icon_theme_cli
-from .core.transaction import atomic_write, durable_unlink
-from .desktop import application_roots
+from .gsettings import load_interface_settings, read_icon_theme_cli
 from .policy import Policy, PolicyDefaults
-from .version import BACKEND_VERSION
-from .profiles import ProfilesStore
-from . import theme_follow
+from .version import BACKEND_VERSION, CORE_VERSION
 from .xdg import RuntimePaths, from_environment
 
 LOCK_TIMEOUT_UI = 0.0        # UI writes do not wait
@@ -99,6 +96,8 @@ def _acquire(paths: RuntimePaths, timeout: float) -> Any | None:
 
 # ---------------------------------------------------------------- engine
 def _defaults() -> PolicyDefaults:
+    from .gsettings import default_base_theme
+
     return PolicyDefaults(base_theme=default_base_theme(None))
 
 
@@ -210,6 +209,8 @@ def op_status(args: dict[str, Any], ctx: OperationContext | None) -> dict[str, A
     busy = _busy_probe(paths)
     follow_error: dict[str, Any] | None = None
     try:
+        from . import theme_follow
+
         follows_theme: bool | None = theme_follow.enabled(paths.state_dir)
     except ProtocolError as exc:
         follows_theme = None
@@ -265,6 +266,14 @@ def op_status(args: dict[str, Any], ctx: OperationContext | None) -> dict[str, A
         else:
             error = {"code": "DEPENDENCY_MISSING", "message": "Missing dependencies: " + ", ".join(missing),
                      "details": {"missing": missing}, "operation": "dependencies"}
+    heartbeat = read_json_file(paths.state_dir / "maintenance-heartbeat.json")
+    last_check_unix: Any = last_run.get("checked_at_unix") if isinstance(last_run, dict) else None
+    if isinstance(heartbeat, dict):
+        hb_unix = heartbeat.get("checked_at_unix") or heartbeat.get("at_unix")
+        if isinstance(hb_unix, (int, float)) and (
+            not isinstance(last_check_unix, (int, float)) or hb_unix > last_check_unix
+        ):
+            last_check_unix = hb_unix
     return {
         "installed": installed,
         "backend_version": BACKEND_VERSION,
@@ -277,7 +286,11 @@ def op_status(args: dict[str, Any], ctx: OperationContext | None) -> dict[str, A
         "source_theme": source_theme,
         "overlay_in_use": (active_theme == paths.theme_name) if active_theme else None,
         "last_apply_at": _last_update(last_run),
-        "last_check_at": _iso(last_run, "checked_at_unix"),
+        "last_check_at": (
+            datetime.fromtimestamp(last_check_unix, tz=timezone.utc).isoformat()
+            if isinstance(last_check_unix, (int, float))
+            else None
+        ),
         "last_scan_at": _iso(last_scan, "checked_at_unix"),
         "summary": summary,
         "rules_health": rules_health,
@@ -585,6 +598,7 @@ def op_apply(args: dict[str, Any], ctx: OperationContext | None) -> dict[str, An
 def _apply_current(ctx: OperationContext, *, activate: bool,
                    automatic_follow: bool = False, sync_only: bool = False,
                    expected_theme: str | None = None, follow_variant: bool = False) -> dict[str, Any]:
+    from . import theme_follow
     from .gsettings import current_accent_color, current_color_scheme, current_icon_theme
     paths = ctx.paths
     settings = load_interface_settings()
@@ -601,24 +615,23 @@ def _apply_current(ctx: OperationContext, *, activate: bool,
     source = ctx.policy.base_theme
     target = source
     raw_selection = bool(selected and selected != paths.theme_name)
+    search_paths = theme_follow.default_icon_search_paths(paths.home)
     if following and (initialized or activate):
         if raw_selection and selected is not None:
             if automatic_follow:
                 target = selected
             elif activate:
-                original = _build_engine(ctx.store, ctx.policy, paths)
                 try:
-                    theme_follow.transition_policy(ctx.policy, selected, original.resolver.search_paths())
+                    theme_follow.transition_policy(ctx.policy, selected, search_paths)
                 except ProtocolError as exc:
                     if exc.code != "SOURCE_UNAVAILABLE":
                         raise
                 else:
                     target = selected
         elif follow_variant and selected == paths.theme_name:
-            original = _build_engine(ctx.store, ctx.policy, paths)
             target = theme_follow.resolve_system_variant(
                 source, current_color_scheme(settings) == "prefer-dark",
-                current_accent_color(settings), original.resolver.search_paths())
+                current_accent_color(settings), search_paths)
     reactivate = automatic_follow and following and initialized and raw_selection
     if sync_only and target == source and not reactivate:
         return unchanged
@@ -630,8 +643,7 @@ def _apply_current(ctx: OperationContext, *, activate: bool,
         result = engine.sync(apply=True, activate=activate or reactivate, activate_if_theme=selected)
         return {**result, **unchanged}
 
-    original = _build_engine(ctx.store, ctx.policy, paths)
-    updated = theme_follow.transition_policy(ctx.policy, target, original.resolver.search_paths())
+    updated = theme_follow.transition_policy(ctx.policy, target, search_paths)
     baseline_doc = theme_follow.baseline_document(paths.baseline_path, updated, target)
     engine = _build_engine(ctx.store, updated, paths, previous_source_theme=ctx.policy.base_theme)
     changes = {
@@ -647,27 +659,37 @@ def _apply_current(ctx: OperationContext, *, activate: bool,
 
 def op_profiles_list(args: dict[str, Any], ctx: OperationContext | None) -> dict[str, Any]:
     assert ctx is not None
+    from .profiles import ProfilesStore
+
     return ProfilesStore(ctx.paths.state_dir).catalog()
 
 
 def op_profiles_save(args: dict[str, Any], ctx: OperationContext | None) -> dict[str, Any]:
     assert ctx is not None
+    from .profiles import ProfilesStore
+
     return ProfilesStore(ctx.paths.state_dir).save(args)
 
 
 def op_profiles_delete(args: dict[str, Any], ctx: OperationContext | None) -> dict[str, Any]:
     assert ctx is not None
+    from .profiles import ProfilesStore
+
     return ProfilesStore(ctx.paths.state_dir).delete(args)
 
 
 def op_theme_follow(args: dict[str, Any], ctx: OperationContext | None) -> dict[str, Any]:
     assert ctx is not None
+    from . import theme_follow
+
     theme_follow.set_enabled(ctx.paths.state_dir, args["enabled"])
     return {"enabled": args["enabled"]}
 
 
 def op_theme_sync(args: dict[str, Any], ctx: OperationContext | None) -> dict[str, Any]:
     assert ctx is not None
+    from . import theme_follow
+
     if not theme_follow.enabled(ctx.paths.state_dir) or service_control.units_status()["automatic"] not in ("on", "partial"):
         return {"changed": False, "revision": ctx.revision, "source_theme": ctx.policy.base_theme}
     result = _apply_current(ctx, activate=False, automatic_follow=True, sync_only=True,
@@ -690,6 +712,8 @@ def op_automation(args: dict[str, Any], ctx: OperationContext | None) -> dict[st
 
 def op_revert(args: dict[str, Any], ctx: OperationContext | None) -> dict[str, Any]:
     assert ctx is not None  # write/read ops always run under the lock
+    from .core.transaction import atomic_write, durable_unlink
+
     renderer_owner.guard(ctx.paths.state_dir)
     engine = _build_engine(ctx.store, ctx.policy, ctx.paths)
     before = service_control.units_status()
@@ -719,6 +743,7 @@ def op_revert(args: dict[str, Any], ctx: OperationContext | None) -> dict[str, A
                 durable_unlink(paths.revert_pending_path)
         raise
     durable_unlink(paths.revert_pending_path)
+    durable_unlink(paths.state_dir / "fast-stamp.json")
     health.resolve(paths.state_dir)
     return {
         "restored_theme": result.get("restored_theme"),
@@ -751,6 +776,8 @@ WRITE_OPS = {"configure", "rules.set", "apply", "automation.set", "revert", "the
 
 # ---------------------------------------------------------------- recovery
 def _finish_settings_commit(paths: RuntimePaths, data: dict[str, Any]) -> None:
+    from .gsettings import finish_pending_theme
+
     finish_pending_theme(load_interface_settings(), paths.settings_pending_path, paths.manifest_path)
 
 
@@ -759,6 +786,8 @@ def _file_sha(path: Path) -> str | None:
 
 
 def _finish_revert_commit(paths: RuntimePaths) -> None:
+    from .core.transaction import durable_unlink
+
     data = read_json_file(paths.revert_pending_path) or {}
     if data.get("stage") != "revert_prepared":
         raise RuntimeError("Unknown revert recovery journal stage")
@@ -794,6 +823,8 @@ def _record_error(paths: RuntimePaths, exc: ProtocolError) -> None:
 
 # ---------------------------------------------------------------- dispatch
 def _launcher_stamp(paths: RuntimePaths) -> tuple[tuple[str, int, int], ...]:
+    from .desktop import application_roots
+
     roots = _env_path_list("ICON_NORMALIZER_APPLICATION_DIRS")
     directories = [Path(p) for p in roots] if roots is not None else application_roots(paths.home)
     entries: list[tuple[str, int, int]] = []
@@ -805,6 +836,185 @@ def _launcher_stamp(paths: RuntimePaths) -> tuple[tuple[str, int, int], ...]:
             except FileNotFoundError:
                 continue
     return tuple(sorted(entries))
+
+
+_FAST_STAMP_NAME = "fast-stamp.json"
+_HEARTBEAT_NAME = "maintenance-heartbeat.json"
+_FAST_FULL_VERIFY_INTERVAL_S = 86400.0
+
+
+def _stat_pair(path: Path) -> list[int] | None:
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return [int(st.st_mtime_ns), int(st.st_size)]
+
+
+def _launcher_stamp_digest(stamp: tuple[tuple[str, int, int], ...]) -> str:
+    h = hashlib.sha256()
+    for p, mtime_ns, size in stamp:
+        h.update(f"{p}\0{mtime_ns}\0{size}\n".encode())
+    return h.hexdigest()
+
+
+def _icon_search_watch_paths(paths: RuntimePaths, base_theme: str) -> list[Path]:
+    from . import theme_follow
+
+    roots = [Path(p) for p in theme_follow.default_icon_search_paths(paths.home)]
+    watched: list[Path] = []
+    for root in roots:
+        if root.resolve() == paths.theme_dir.resolve() if root.exists() and paths.theme_dir.exists() else False:
+            continue
+        watched.append(root)
+        for name in (base_theme, "hicolor"):
+            theme_root = root / name
+            if theme_root.exists():
+                watched.append(theme_root)
+                watched.append(theme_root / "icon-theme.cache")
+    return watched
+
+
+def _write_heartbeat(paths: RuntimePaths, now: float) -> None:
+    from .core.transaction import atomic_write
+
+    payload = {
+        "schema_version": 1,
+        "ok": True,
+        "code": None,
+        "at_unix": now,
+        "checked_at_unix": now,
+    }
+    atomic_write(
+        paths.state_dir / _HEARTBEAT_NAME,
+        json.dumps(payload, separators=(",", ":")).encode(),
+        0o600,
+    )
+
+
+def _write_fast_stamp(paths: RuntimePaths, ctx: OperationContext, result: dict[str, Any]) -> None:
+    from . import theme_follow
+    from .core.transaction import atomic_write
+    from .theme import MARKER_FILE
+
+    manifest = read_json_file(paths.manifest_path)
+    if not isinstance(manifest, dict) or manifest.get("restored"):
+        return
+    base_theme = str(manifest.get("base_theme") or ctx.policy.base_theme)
+    items = manifest.get("items") or {}
+    sources: dict[str, list[int] | None] = {}
+    targets: dict[str, list[int] | None] = {}
+    for item in items.values():
+        if not isinstance(item, dict):
+            continue
+        src = item.get("source_path")
+        if isinstance(src, str) and src not in sources:
+            sources[src] = _stat_pair(Path(src))
+        for tpath in (item.get("files") or {}):
+            targets[str(tpath)] = _stat_pair(Path(tpath))
+    for dpath in (manifest.get("desktop_overrides") or {}):
+        targets[str(dpath)] = _stat_pair(Path(dpath))
+    for extra in (paths.theme_dir / "index.theme", paths.theme_dir / MARKER_FILE):
+        targets[str(extra)] = _stat_pair(extra)
+    theme_dirs: dict[str, list[int] | None] = {str(paths.theme_dir): _stat_pair(paths.theme_dir)}
+    for n in ctx.policy.sizes:
+        d = paths.theme_dir / f"{n}x{n}" / "apps"
+        theme_dirs[str(d)] = _stat_pair(d)
+    search_stats = {
+        str(p): _stat_pair(p) for p in _icon_search_watch_paths(paths, base_theme)
+    }
+    now = time.time()
+    stamp = {
+        "version": 1,
+        "backend_version": BACKEND_VERSION,
+        "core_version": CORE_VERSION,
+        "revision": ctx.revision,
+        "desktop": os.environ.get("XDG_CURRENT_DESKTOP", "GNOME"),
+        "base_theme": base_theme,
+        "theme_follow": theme_follow.enabled(paths.state_dir),
+        "owner": renderer_owner.owner(paths.state_dir),
+        "selected_theme": read_icon_theme_cli(),
+        "env_overrides": [
+            os.environ.get("ICON_NORMALIZER_APPLICATION_DIRS"),
+            os.environ.get("ICON_NORMALIZER_ICON_SEARCH_PATH"),
+        ],
+        "manifest_stat": _stat_pair(paths.manifest_path),
+        "overrides_stat": {
+            str(paths.libexec / "overrides.json"): _stat_pair(paths.libexec / "overrides.json"),
+            str(paths.user_overrides_path): _stat_pair(paths.user_overrides_path),
+        },
+        "launcher_sha": _launcher_stamp_digest(_launcher_stamp(paths)),
+        "sources": sources,
+        "targets": targets,
+        "theme_dirs": theme_dirs,
+        "search_stats": search_stats,
+        "full_verify_at_unix": now,
+    }
+    atomic_write(
+        paths.state_dir / _FAST_STAMP_NAME,
+        json.dumps(stamp, ensure_ascii=False, separators=(",", ":")).encode(),
+        0o600,
+    )
+    _write_heartbeat(paths, now)
+
+
+def _fast_scheduled_ok(paths: RuntimePaths, ctx: OperationContext) -> bool:
+    from . import theme_follow
+    from .theme import ThemeDirectory
+
+    following = theme_follow.enabled(paths.state_dir)
+    stamp = read_json_file(paths.state_dir / _FAST_STAMP_NAME)
+    if not isinstance(stamp, dict) or stamp.get("version") != 1:
+        return False
+    if stamp.get("backend_version") != BACKEND_VERSION or stamp.get("core_version") != CORE_VERSION:
+        return False
+    if stamp.get("revision") != ctx.revision:
+        return False
+    if stamp.get("desktop") != os.environ.get("XDG_CURRENT_DESKTOP", "GNOME"):
+        return False
+    if stamp.get("theme_follow") is not following:
+        return False
+    if stamp.get("owner") != "python" or renderer_owner.owner(paths.state_dir) != "python":
+        return False
+    if stamp.get("env_overrides") != [
+        os.environ.get("ICON_NORMALIZER_APPLICATION_DIRS"),
+        os.environ.get("ICON_NORMALIZER_ICON_SEARCH_PATH"),
+    ]:
+        return False
+    full_at = stamp.get("full_verify_at_unix")
+    now = time.time()
+    if not isinstance(full_at, (int, float)) or now - full_at >= _FAST_FULL_VERIFY_INTERVAL_S:
+        return False
+    if _stat_pair(paths.manifest_path) != stamp.get("manifest_stat"):
+        return False
+    for path_str, expected_stat in (stamp.get("overrides_stat") or {}).items():
+        if _stat_pair(Path(path_str)) != expected_stat:
+            return False
+    if stamp.get("launcher_sha") != _launcher_stamp_digest(_launcher_stamp(paths)):
+        return False
+    for path_str, expected_stat in (stamp.get("theme_dirs") or {}).items():
+        if _stat_pair(Path(path_str)) != expected_stat:
+            return False
+    for path_str, expected_stat in (stamp.get("targets") or {}).items():
+        if expected_stat is None or _stat_pair(Path(path_str)) != expected_stat:
+            return False
+    for path_str, expected_stat in (stamp.get("sources") or {}).items():
+        if expected_stat is None or _stat_pair(Path(path_str)) != expected_stat:
+            return False
+    search_stats = stamp.get("search_stats") or {}
+    base_theme = str(stamp.get("base_theme") or ctx.policy.base_theme)
+    current_search = _icon_search_watch_paths(paths, base_theme)
+    if len(current_search) != len(search_stats):
+        return False
+    for p in current_search:
+        if str(p) not in search_stats or _stat_pair(p) != search_stats[str(p)]:
+            return False
+    if read_icon_theme_cli() != stamp.get("selected_theme"):
+        return False
+    if not ThemeDirectory(paths.theme_dir, paths.theme_name).cache_valid():
+        return False
+    _write_heartbeat(paths, now)
+    return True
 
 
 def handle(raw: bytes, scheduled: bool, paths: RuntimePaths | None = None) -> int:
@@ -917,6 +1127,9 @@ def _run_scheduled(paths: RuntimePaths) -> int:
             # A queued worker must not recreate files after a completed revert.
             if service_control.units_status()["automatic"] == "off":
                 return EXIT_OK
+            if _fast_scheduled_ok(paths, ctx):
+                health.resolve(paths.state_dir)
+                return EXIT_OK
             # A path event arriving while its oneshot is active can otherwise
             # be consumed without a new run. Recheck launchers after commit;
             # our own Icon= rewrite causes at most one extra no-op pass.
@@ -928,7 +1141,13 @@ def _run_scheduled(paths: RuntimePaths) -> int:
                 # The Shell listener owns theme selection. Timer and path
                 # maintenance refresh the saved source without changing it.
                 if renderer_owner.owner(paths.state_dir) == "python" or not manifest:
-                    _build_engine(ctx.store, ctx.policy, paths, scheduled=True).sync(apply=True)
+                    result = _build_engine(ctx.store, ctx.policy, paths, scheduled=True).sync(apply=True)
+                    if (
+                        isinstance(result, dict)
+                        and result.get("ok") is True
+                        and not result.get("warnings")
+                    ):
+                        _write_fast_stamp(paths, ctx, result)
                 else:
                     _apply_current(ctx, activate=False, automatic_follow=True)
                 if _launcher_stamp(paths) == before:

@@ -12,10 +12,10 @@ import {automaticLabel, maintenanceHealth} from '../shared/stateModel.js';
 
 const STATE_DIR_PARTS = ['.local', 'state', 'icon-normalizer'];
 
-/** State files whose change the panel renders; everything else is ignored. */
+/** State files whose change the panel renders; heartbeat-only writes stay silent. */
 const STATE_WATCH_FILES = new Set([
     'last-run.json', 'last-run-apps.json', 'last-scan.json', 'user-rules.json',
-    'config.json', 'pending.json', 'maintenance-heartbeat.json', 'last-error.json',
+    'config.json', 'pending.json', 'last-error.json',
 ]);
 
 export class Indicator {

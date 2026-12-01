@@ -2,7 +2,7 @@
 
 v1.1.1 是首个公开 GitHub Release；此前版本为开发历史。下载、安装与验证范围见 [v1.1.1 发布说明](docs/RELEASE-1.1.1.md)。
 
-## 1.3.11 — 内存压缩与性能优化（2026-12-01，进行中）
+## 1.3.11 — 内存压缩与性能优化（2026-12-01）
 
 发布说明见 [v1.3.11 说明](docs/RELEASE-1.3.11.md)，分批实测数据见 [性能优化分批记录](docs/PERF-2026-12-01.md)。
 
@@ -14,6 +14,9 @@ v1.1.1 是首个公开 GitHub Release；此前版本为开发历史。下载、�
 - **Batch 2（`status` 与设置界面瘦身）**：
   - `control.py` / `service_control.py`：`op_status()` 改用 `read_icon_theme_cli()` 彻底去掉 `gi` 导入（`93.6 → 62.5 ms`，RSS `36.1 → 23.7 MB`）；`units_status()` 合并为单次 `systemctl show`。
   - `control.py` / `extension/lib/control.js` / `prefs/`：`scan` 返回 `effective_policy` 使 `RulesPage` 免发启动 `preview` 进程；`NamedProfiles` 复用 `MaintenancePage` 的首轮 `status`；列表缩略图按 `48×48` 解码、`textureCache` 上限改为 128 项 LRU、搜索框 `120 ms` 防抖、`observeWindowSize` 去除每帧 `add_tick_callback`。
+- **Batch 3（`--scheduled` 快路径与触发解耦）**：
+  - `control.py` / `theme_follow.py` / `engine.py`：新增 `fast-stamp.json` 纯 Python 校验快路径（24 小时强制全量复核兜底），命中时写 `maintenance-heartbeat.json` 退出，零加载 `gi`/`PIL`/`numpy`（`--scheduled` no-op 从 `~696 ms / 73.8 MB` 降至 `67.6 ms / 23.1 MB`，systemd cgroup 峰值 `13.8 MB`）；延迟导入非必要模块，`_apply_current()` 不再重复构造 `Engine`，缓存源码指纹 `_ANALYSIS_CODE_SHA`。
+  - `indicator.js`：不再因 `maintenance-heartbeat.json` 唤醒 Shell 派生 `status` 进程；新增 `tests/backend/test_fast_scheduled.py`。
 
 ## 1.3.10 — 已排除图标显示排除原因（2026-11-23）
 
