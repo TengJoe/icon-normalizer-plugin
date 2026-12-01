@@ -12,7 +12,7 @@
 
 ## 验证
 
-- `bash tools/verify.sh --quick`：**19/19 PASS**（含 `Q1`–`Q7`、`Q9`、`Q11`–`Q21`，`Q19` 对拍 0 回归）；`Q10` 隔离 GNOME Shell（`TMPDIR=/tmp`）与 GTK4 加载测试均通过；`Q8` 完整窗口矩阵待桌面空出时复核。
+- `TMPDIR=/tmp bash tools/verify.sh`：**21/21 PASS**（0 失败、0 跳过，含 `Q8` GTK4 响应式窗口矩阵、`Q10` 隔离 GNOME Shell 与 `Q19` 对拍）。
 
 ---
 
@@ -21,4 +21,4 @@
 - **Batch 1**: 1D broadcasted `superellipse_mask` and ellipse IoU with mask caching, single luminance pass per glyph, deduplicated `TransactionStore` and target verification, fast `[Desktop Entry]` scanner, and compact `manifest.json` without unused `renders`.
 - **Batch 2**: Removed `gi` from `op_status` and merged `systemctl show` calls; added `effective_policy` to `scan` so preferences avoid a startup `preview` process; added 48px thumbnail decode, 128-item LRU cache, search debounce, and replaced per-frame tick callbacks with surface layout signals.
 - **Batch 3**: Added a zero-`gi`/PIL/NumPy `fast-stamp.json` fast path for `--scheduled` (with 24h full verification fallback), lazy imports, single-engine `_apply_current`, and stopped waking GNOME Shell on heartbeat-only writes.
-- **Verification**: `verify.sh --quick` (**19/19 PASS**), `Q10` headless GNOME Shell, and `tools/parity.py` (0 regressions).
+- **Verification**: Full `TMPDIR=/tmp bash tools/verify.sh` (**21/21 PASS**, 0 failed, 0 skipped).
