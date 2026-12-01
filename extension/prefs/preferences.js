@@ -23,7 +23,8 @@ export function buildPreferences(window, {controlPath, settings}) {
             ? rules._savedPolicy : null);
     };
     rules.onSaved = () => { apps.refresh(); maint.refresh(); };
-    maint.refresh();
+    const statusPromise = maint.refresh();
+    rules._profiles.ready = rules._profiles.refresh(statusPromise);
     pages.ready = Promise.all([apps.refresh(), rules._profiles.ready]);
     let changeId = 0;
     const handler = settings.connect('changed::ui-language', () => {

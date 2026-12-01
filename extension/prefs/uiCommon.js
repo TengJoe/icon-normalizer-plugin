@@ -122,7 +122,7 @@ export function noticeRow() {
 
 export function observeWindowSize(window, callback, extraSize = () => '') {
     let previous = '';
-    let id = window.add_tick_callback(() => {
+    const check = () => {
         const width = window.get_width();
         const height = window.get_height();
         const state = `${width}:${height}:${extraSize()}`;
@@ -130,11 +130,43 @@ export function observeWindowSize(window, callback, extraSize = () => '') {
             previous = state;
             callback(width, height);
         }
-        return GLib.SOURCE_CONTINUE;
+    };
+    const winIds = [
+        window.connect('notify::default-width', check),
+        window.connect('notify::default-height', check),
+        window.connect('notify::maximized', check),
+        window.connect('map', check),
+    ];
+    let surface = null;
+    let surfaceLayoutId = 0;
+    const attachSurface = () => {
+        const current = window.get_surface();
+        if (!current || current === surface) return;
+        if (surface && surfaceLayoutId) {
+            surface.disconnect(surfaceLayoutId);
+            surfaceLayoutId = 0;
+        }
+        surface = current;
+        surfaceLayoutId = surface.connect('layout', check);
+        check();
+    };
+    winIds.push(window.connect('realize', attachSurface));
+    winIds.push(window.connect('map', attachSurface));
+    if (window.get_realized()) attachSurface();
+    const idleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+        check();
+        return GLib.SOURCE_REMOVE;
     });
+    let activeIdle = idleId;
     return () => {
-        if (id) window.remove_tick_callback(id);
-        id = 0;
+        if (activeIdle) { GLib.source_remove(activeIdle); activeIdle = 0; }
+        for (const id of winIds) window.disconnect(id);
+        winIds.length = 0;
+        if (surface && surfaceLayoutId) {
+            surface.disconnect(surfaceLayoutId);
+            surfaceLayoutId = 0;
+        }
+        surface = null;
     };
 }
 
@@ -215,9 +247,17 @@ export function textureFromBase64(b64) {
 }
 
 export function cachedTexture(key, factory) {
-    if (textureCache.has(key)) return textureCache.get(key);
+    if (textureCache.has(key)) {
+        const value = textureCache.get(key);
+        textureCache.delete(key);
+        textureCache.set(key, value);
+        return value;
+    }
     const texture = factory();
-    if (textureCache.size > 512) textureCache.clear();
+    if (textureCache.size >= 128) {
+        const oldest = textureCache.keys().next().value;
+        if (oldest !== undefined) textureCache.delete(oldest);
+    }
     textureCache.set(key, texture);
     return texture;
 }

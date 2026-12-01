@@ -7,6 +7,7 @@
 详情与各批实测对照见 [性能优化分批记录](PERF-2026-12-01.md)。
 
 - **Batch 1**：渲染与分析 1D 广播向量化、`superellipse_mask` 缓存、去重 `TransactionStore` 空事务与目标文件校验、轻量 `.desktop` 扫描、清理 `manifest.json` 死字段 `renders` 并改用紧凑 JSON。
+- **Batch 2**：`op_status` 去除 `gi` 依赖并合并 `systemctl show`、`scan` 提供 `effective_policy` 免除设置页启动时的冗余 `preview` 进程、列表 `48×48` 缩略图与 `128` 项 LRU、去除 `add_tick_callback` 每帧回调。
 
 ## 验证
 
@@ -16,5 +17,5 @@
 
 ### English summary
 
-- **Batch 1**: 1D broadcasted `superellipse_mask` and ellipse IoU with mask caching, single luminance pass per glyph, deduplicated `TransactionStore` and target verification, fast `[Desktop Entry]` scanner, and compact `manifest.json` without unused `renders`.
+- **Batch 2**: Removed `gi` from `op_status` and merged `systemctl show` calls; added `effective_policy` to `scan` so preferences avoid a startup `preview` process; added 48px thumbnail decode, 128-item LRU cache, search debounce, and replaced per-frame tick callbacks with surface layout signals.
 - **Verification**: Batch 1 validated via `bash tools/verify.sh --quick` and `tools/parity.py` (0 pixel/metric regressions).

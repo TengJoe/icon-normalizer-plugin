@@ -8,7 +8,7 @@ import {actionLabel, supportsProfilesAndThemes} from '../shared/stateModel.js';
 import {actionButton, noticeRow} from './uiCommon.js';
 
 export class NamedProfiles {
-    constructor(controlPath, window, {getParameters, onUse}) {
+    constructor(controlPath, window, {getParameters, onUse, deferInitialRefresh = false}) {
         this._controlPath = controlPath;
         this._scope = new WindowScope(window);
         this._window = window;
@@ -27,7 +27,7 @@ export class NamedProfiles {
         this._notice = noticeRow();
         this.group.add(this._saveRow);
         this.group.add(this._notice.row);
-        this.ready = this.refresh();
+        this.ready = deferInitialRefresh ? Promise.resolve() : this.refresh();
     }
 
     _hint(error) {
@@ -39,9 +39,10 @@ export class NamedProfiles {
         return actionLabel(error);
     }
 
-    async refresh() {
+    async refresh(statusPromise = null) {
         if (this._scope.closed) return;
-        const status = await call(this._controlPath, 'status', {}, this._scope);
+        const resolved = statusPromise ? await statusPromise : null;
+        const status = resolved ?? await call(this._controlPath, 'status', {}, this._scope);
         if (this._scope.closed) return;
         if (status.ok && !supportsProfilesAndThemes(status.result)) {
             this._notice.show(t('此功能需要后台 3.1.0 或更新版本，请安装完整发行包升级后台。'), {error: true});

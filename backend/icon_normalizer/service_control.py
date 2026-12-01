@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import subprocess
 import time
-from typing import Any
+from typing import Any, Sequence
 
 UNITS = ("icon-normalizer.timer", "icon-normalizer.path")
 SERVICE_UNIT = "icon-normalizer.service"
@@ -27,21 +27,9 @@ def _systemctl(args: list[str], timeout: float = 8.0) -> tuple[int | None, str, 
         return None, "", str(exc)
 
 
-def _show(unit: str) -> dict[str, Any]:
-    rc, out, err = _systemctl([
-        "show", unit, "--no-page",
-        "--property=LoadState,ActiveState,UnitFileState,SubState",
-    ])
-    if rc is None:
-        return {"enabled": None, "active": None, "diagnostic": "systemctl unavailable: " + err[:200]}
-    if rc != 0:
-        # A missing unit reports non-zero; that is not the same as disabled.
-        return {"enabled": None, "active": None, "diagnostic": err.strip()[:200] or "unit not found"}
-    fields: dict[str, str] = {}
-    for line in out.splitlines():
-        if "=" in line:
-            key, _, value = line.partition("=")
-            fields[key.strip()] = value.strip()
+def _parse_show_fields(fields: dict[str, str]) -> dict[str, Any]:
+    if fields.get("LoadState") == "not-found":
+        return {"enabled": None, "active": None, "diagnostic": "unit not found"}
     unit_file_state = fields.get("UnitFileState") or ""
     active_state = fields.get("ActiveState") or ""
     enabled = {
@@ -63,8 +51,56 @@ def _show(unit: str) -> dict[str, Any]:
     return out_dict
 
 
+def _show(unit: str) -> dict[str, Any]:
+    rc, out, err = _systemctl([
+        "show", unit, "--no-page",
+        "--property=LoadState,ActiveState,UnitFileState,SubState",
+    ])
+    if rc is None:
+        return {"enabled": None, "active": None, "diagnostic": "systemctl unavailable: " + err[:200]}
+    if rc != 0:
+        # A missing unit reports non-zero; that is not the same as disabled.
+        return {"enabled": None, "active": None, "diagnostic": err.strip()[:200] or "unit not found"}
+    fields: dict[str, str] = {}
+    for line in out.splitlines():
+        if "=" in line:
+            key, _, value = line.partition("=")
+            fields[key.strip()] = value.strip()
+    return _parse_show_fields(fields)
+
+
+def _show_many(units: Sequence[str]) -> dict[str, dict[str, Any]]:
+    rc, out, err = _systemctl([
+        "show", *units, "--no-page",
+        "--property=Id,LoadState,ActiveState,UnitFileState,SubState",
+    ])
+    if rc is None:
+        msg = "systemctl unavailable: " + err[:200]
+        return {unit: {"enabled": None, "active": None, "diagnostic": msg} for unit in units}
+    if rc != 0:
+        return {unit: _show(unit) for unit in units}
+    parsed: dict[str, dict[str, Any]] = {}
+    for block in out.strip().split("\n\n"):
+        if not block.strip():
+            continue
+        fields: dict[str, str] = {}
+        for line in block.splitlines():
+            if "=" in line:
+                key, _, value = line.partition("=")
+                fields[key.strip()] = value.strip()
+        unit_id = fields.get("Id")
+        if not unit_id:
+            # Test mocks that return single-unit output without Id= fall back to per-unit _show.
+            return {unit: _show(unit) for unit in units}
+        parsed[unit_id] = _parse_show_fields(fields)
+    if all(unit in parsed for unit in units):
+        return parsed
+    return {unit: parsed.get(unit) or _show(unit) for unit in units}
+
+
 def units_status() -> dict[str, Any]:
-    timer, path_unit = _show("icon-normalizer.timer"), _show("icon-normalizer.path")
+    shown = _show_many(UNITS)
+    timer, path_unit = shown[UNITS[0]], shown[UNITS[1]]
     states = [u.get("enabled") for u in (timer, path_unit)] + [
         u.get("active") for u in (timer, path_unit)
     ]

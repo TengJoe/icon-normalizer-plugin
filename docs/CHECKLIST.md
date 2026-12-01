@@ -5,6 +5,7 @@
 当前组件版本为 **1.3.11 / 3.1.23**（渲染核心 3）；分批记录见 [性能优化分批记录](PERF-2026-12-01.md)。
 
 - **Batch 1（已完成）**：渲染 1D 广播向量化与遮罩缓存、空事务/已检验目标去重、轻量 `.desktop` 主段解析、移除 `manifest.json` 死字段 `renders` 并改用紧凑 JSON。`verify.sh --quick` **19/19 PASS**（`Q19` 0 回归），`manifest.json` `502,012 → 186,546 B`，`--scheduled` no-op `272.7 ms / 72.2 MB`。
+- **Batch 2（已完成）**：`op_status` 去除 `gi` 依赖并合并 `systemctl show`（`93.6 → 62.5 ms`，RSS `36.1 → 23.7 MB`）；`scan` 增加 `effective_policy` 免去设置页 `preview` 子进程，`NamedProfiles` 复用首轮 `status`，`appsPage` 改 `48×48` 缩略图与搜索防抖，`uiCommon` 去除每帧 `add_tick_callback`。`verify.sh --quick` **19/19 PASS**，`test_gnome_loader_constructs_three_pages` **PASS**。
 
 ## 1.3.10 / 3.1.22 发布验收（2026-11-23）
 

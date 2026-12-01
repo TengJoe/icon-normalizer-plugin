@@ -305,8 +305,10 @@ export class LocalControl {
                 ? await engine.syncAsync({apply: false}) : engine.sync({apply: false});
             const rules = this.userRules();
             const groups = rowsToGroups(payload.apps, rules);
+            const p = this.policy();
             const out = {
                 revision: this.revision(),
+                effective_policy: {target: p.target, deadband: p.deadband, inner: p.inner},
                 checked_at_unix: Date.now() / 1000,
                 checked_at: new Date().toISOString(),
                 summary: payload.summary,

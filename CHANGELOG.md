@@ -11,6 +11,9 @@ v1.1.1 是首个公开 GitHub Release；此前版本为开发历史。下载、�
   - `engine.py` / `transaction.py`：复用已读目标文件状态、缓存已校验目录树、`ops == []` 时跳过后续 4 遍冗余全量哈希校验，并跳过无变更时的第 2 次 `cache_valid()`。
   - `desktop.py`：新增 `[Desktop Entry]` 轻量主段扫描与单次扫描内 `shutil.which` 缓存（162 个 `.desktop` 解析 `32.7 → 8.3 ms`）。
   - `engine.py`：移除 `manifest.json` 死字段 `items[*].renders` 并改用紧凑 JSON 序列化 `manifest.json` / `last-run-apps.json`。
+- **Batch 2（`status` 与设置界面瘦身）**：
+  - `control.py` / `service_control.py`：`op_status()` 改用 `read_icon_theme_cli()` 彻底去掉 `gi` 导入（`93.6 → 62.5 ms`，RSS `36.1 → 23.7 MB`）；`units_status()` 合并为单次 `systemctl show`。
+  - `control.py` / `extension/lib/control.js` / `prefs/`：`scan` 返回 `effective_policy` 使 `RulesPage` 免发启动 `preview` 进程；`NamedProfiles` 复用 `MaintenancePage` 的首轮 `status`；列表缩略图按 `48×48` 解码、`textureCache` 上限改为 128 项 LRU、搜索框 `120 ms` 防抖、`observeWindowSize` 去除每帧 `add_tick_callback`。
 
 ## 1.3.10 — 已排除图标显示排除原因（2026-11-23）
 

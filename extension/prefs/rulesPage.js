@@ -86,6 +86,7 @@ export class RulesPage {
 
         this._profiles = new NamedProfiles(this._controlPath, this._win, {
             getParameters: () => this._parameters(),
+            deferInitialRefresh: true,
             onUse: profile => {
                 this._resyncFromPolicy(profile.parameters);
                 this._dirty = true; this._explicitPreset = true;
@@ -236,6 +237,15 @@ export class RulesPage {
             }
             this._loadedRevision = scan.result.revision;
             this._renderRules(scan.result.groups ?? []);
+            if (scan.result.effective_policy) {
+                this._hasPolicy = true;
+                this._savedPolicy = scan.result.effective_policy;
+                this._explicitPreset = false;
+                this._resyncFromPolicy(scan.result.effective_policy);
+                this._dirty = false;
+                this._notice.hide();
+                return;
+            }
             const candidates = (scan.result.groups ?? []).filter(g => g.source_sha256 && g.action !== 'excluded');
             for (const group of candidates.slice(0, 3)) {
                 const result = await this._read('preview', {

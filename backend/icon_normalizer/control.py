@@ -33,7 +33,7 @@ from . import renderer_owner
 if TYPE_CHECKING:
     from .core.engine import Engine
 from .errors import EXIT_BUSY, EXIT_OK, EXIT_OTHER, ProtocolError, reject
-from .gsettings import default_base_theme, load_interface_settings, finish_pending_theme
+from .gsettings import default_base_theme, load_interface_settings, finish_pending_theme, read_icon_theme_cli
 from .core.transaction import atomic_write, durable_unlink
 from .desktop import application_roots
 from .policy import Policy, PolicyDefaults
@@ -175,12 +175,7 @@ def op_status(args: dict[str, Any], ctx: OperationContext | None) -> dict[str, A
     recovery_pending = any(p.exists() for p in (
         paths.pending_path, paths.settings_pending_path, paths.revert_pending_path))
     installed = bool(manifest or baseline)
-    try:
-        from .gsettings import current_icon_theme
-
-        active_theme = current_icon_theme(load_interface_settings())
-    except Exception:
-        active_theme = None
+    active_theme = read_icon_theme_cli()
     source_theme = (manifest or {}).get("base_theme") or (baseline or {}).get("icon_theme")
 
     policy = None
@@ -431,6 +426,11 @@ def op_scan(args: dict[str, Any], ctx: OperationContext | None) -> dict[str, Any
     warnings = result.get("warnings") or []
     return {
         "revision": ctx.revision,
+        "effective_policy": {
+            "target": ctx.policy.target,
+            "deadband": ctx.policy.deadband,
+            "inner": ctx.policy.inner,
+        },
         "summary": result.get("summary"),
         "groups": groups,
         "checked_at": payload["checked_at"],

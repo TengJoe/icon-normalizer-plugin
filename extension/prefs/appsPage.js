@@ -4,9 +4,11 @@
 // Excluded leftover launchers (uninstalled software) are hidden by default
 // and available under their own pill.
 import {t} from '../shared/i18n.js';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Gio from 'gi://Gio';
 import Gdk from 'gi://Gdk';
+import GdkPixbuf from 'gi://GdkPixbuf';
 import Gtk from 'gi://Gtk';
 import Adw from 'gi://Adw';
 
@@ -69,6 +71,7 @@ export class AppsPage {
         const saved = settings.get_string('list-filter');
         this._filter = FILTERS.some(f => f.id === saved) ? saved : 'all';
         this._needle = '';
+        this._searchTimer = 0;
         this._build();
         this._stopObserving = observeWindowSize(win, () => this._resizeList(),
             () => `${this.page.get_mapped()}:${this.page.get_height()}:${this._controls.get_height()}`);
@@ -94,8 +97,13 @@ export class AppsPage {
             css_classes: ['normalizer-search-entry'],
         });
         this._search.connect('search-changed', () => {
-            this._needle = this._search.text.trim().toLowerCase();
-            this._render();
+            if (this._searchTimer) GLib.source_remove(this._searchTimer);
+            this._searchTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 120, () => {
+                this._searchTimer = 0;
+                this._needle = this._search.text.trim().toLowerCase();
+                this._render();
+                return GLib.SOURCE_REMOVE;
+            });
         });
         searchRow.set_child(this._search);
         this._controls.add(searchRow);
@@ -214,8 +222,15 @@ export class AppsPage {
         let texture = null;
         if (item.icon_path && item.icon_path.startsWith('/')) {
             try {
-                texture = cachedTexture(`file:${item.icon_path}`,
-                    () => Gdk.Texture.new_from_filename(item.icon_path));
+                texture = cachedTexture(`thumb48:${item.icon_path}`, () => {
+                    try {
+                        const pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                            item.icon_path, 48, 48, true);
+                        return Gdk.Texture.new_for_pixbuf(pixbuf);
+                    } catch (_err) {
+                        return Gdk.Texture.new_from_filename(item.icon_path);
+                    }
+                });
             } catch (err) {
                 logError(err, 'icon-normalizer: row icon decode failed');
             }
@@ -296,6 +311,10 @@ export class AppsPage {
     }
 
     destroy() {
+        if (this._searchTimer) {
+            GLib.source_remove(this._searchTimer);
+            this._searchTimer = 0;
+        }
         this._scope.close();
         this._stopObserving();
         this._stopObserving = null;
