@@ -548,4 +548,39 @@ test('raw-path user rule without sha256 appears in scan and resets by icon_id', 
     }
 });
 
+test('plate-rounded inside deadband still clips corners in preview and apply', async () => {
+    const {home, iconPath} = makeFixtureHome();
+    try {
+        // Write a 54x54 square inside 64x64 (ratio ~0.844, within default 0.83 ± 0.02).
+        const size = 64;
+        const buf = new Uint8Array(size * size * 4);
+        for (let y = 5; y < 59; y++) {
+            for (let x = 5; x < 59; x++) {
+                const i = (y * size + x) * 4;
+                buf[i] = 220; buf[i + 1] = 60; buf[i + 2] = 60; buf[i + 3] = 255;
+            }
+        }
+        GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(buf),
+            GdkPixbuf.Colorspace.RGB, true, 8, size, size, size * 4).savev(iconPath, 'png', [], []);
+        const control = new LocalControl({home, applicationDirs: fixtureAppsDir(home)});
+        const scanned = (await control.handle('scan')).groups[0];
+        const status = await control.handle('status');
+        await control.handle('rules.set', {
+            expected_revision: status.revision,
+            icon_id: scanned.icon_id,
+            rule: {skip: false, classification: 'plate-rounded', source_sha256: scanned.source_sha256},
+        });
+        const pv = await control.handle('preview', {
+            icon_id: scanned.icon_id, source_sha256: scanned.source_sha256, size: 64,
+        });
+        assertTrue(!pv.metrics.note, 'preview did not short-circuit on keep');
+        const apply = await control.handle('apply', {
+            expected_revision: pv.saved_revision, activate: false,
+        });
+        assertEqual(apply.summary.managed_icons, 1, 'apply materialized plate-rounded icon');
+    } finally {
+        removeTree(home);
+    }
+});
+
 await report();

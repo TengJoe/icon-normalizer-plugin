@@ -12,9 +12,9 @@ import {NamedProfiles} from './namedProfiles.js';
 const CLASS_CHOICES = ['plate-rect', 'plate-rounded', 'plate-circle', 'artwork', 'glyph'];
 
 const PRESETS = [
-    {label: '标准', detail: '88% · ±2% · 内层 72%', target: 88, deadband: 2, inner: 72},
-    {label: '紧凑', detail: '83% · ±2% · 内层 70%', target: 83, deadband: 2, inner: 70},
-    {label: '饱满', detail: '92% · ±2% · 内层 75%', target: 92, deadband: 2, inner: 75},
+    {label: '标准', detail: '83% · ±2% · 内层 70%', target: 83, deadband: 2, inner: 70},
+    {label: '紧凑', detail: '78% · ±2% · 内层 68%', target: 78, deadband: 2, inner: 68},
+    {label: '饱满', detail: '88% · ±2% · 内层 72%', target: 88, deadband: 2, inner: 72},
 ];
 
 export class RulesPage {
@@ -39,9 +39,9 @@ export class RulesPage {
         this._core = new Adw.PreferencesGroup({
             title: t('视觉参数'), description: t('正在读取已保存的参数…'),
         });
-        this._targetSpin = this._spin(t('目标视觉占比'), t('图标主体在画布中所占的比例'), 50, 98, 88);
+        this._targetSpin = this._spin(t('目标视觉占比'), t('图标主体在画布中所占的比例'), 50, 98, 83);
         this._deadbandSpin = this._spin(t('允许偏差'), t('目标附近的图标保持原样，单位为百分点'), 0, 10, 2);
-        this._innerSpin = this._spin(t('裸 Logo 内层占比'), t('补底板时，Logo 在底板中的比例'), 40, 95, 72);
+        this._innerSpin = this._spin(t('裸 Logo 内层占比'), t('补底板时，Logo 在底板中的比例'), 40, 95, 70);
         this._spins = [this._targetSpin, this._deadbandSpin, this._innerSpin];
         for (const spin of this._spins) {
             this._core.add(spin);

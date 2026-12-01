@@ -13,7 +13,9 @@ from icon_normalizer.core.analyzer import (  # noqa: E402
     IconMetrics,
     analyze,
     classify,
+    optical_target,
     plan,
+    suggest_class,
 )
 
 
@@ -65,22 +67,40 @@ class TestClassify(unittest.TestCase):
         restored = IconMetrics.from_dict(st.as_dict())
         self.assertEqual(restored, st)
 
+    def test_suggest_class_guards_aspect(self) -> None:
+        square = Image.new("RGBA", (256, 256))
+        ImageDraw.Draw(square).rectangle((16, 16, 239, 239), fill="red")
+        self.assertEqual(suggest_class(analyze(square)), "plate-rounded")
+        banner = Image.new("RGBA", (256, 256))
+        ImageDraw.Draw(banner).rectangle((8, 72, 247, 183), fill="red")
+        self.assertIsNone(suggest_class(analyze(banner)))
+
 
 class TestPlanDeadband(unittest.TestCase):
     def test_within_deadband_keeps(self) -> None:
-        # 0.875 is inside 0.86..0.90
-        st = analyze(rounded_rect(224))
-        self.assertAlmostEqual(st.source_ratio, 0.875, places=2)
+        # 206px rounded rect has hull_fill ~0.992 -> optical target ~0.802; 0.805 is in band
+        st = analyze(rounded_rect(206))
+        self.assertAlmostEqual(st.source_ratio, 0.805, places=2)
         decision = plan(st, "plate-rect")
         self.assertEqual(decision.action, "keep")
         self.assertEqual(decision.reason, "within_deadband")
         self.assertEqual(decision.scale, 1.0)
 
     def test_small_icon_enlarges(self) -> None:
-        st = analyze(rounded_rect(198))
+        st = analyze(rounded_rect(180))
         decision = plan(st, "plate-rect")
         self.assertEqual(decision.action, "enlarge")
-        self.assertAlmostEqual(decision.scale, 0.88 / st.source_ratio)
+        self.assertAlmostEqual(decision.scale, decision.target_ratio / st.source_ratio)
+
+    def test_optical_weight_balances_circle_vs_square(self) -> None:
+        rect = analyze(rounded_rect(200))
+        circ = analyze(circle(200))
+        self.assertGreater(optical_target(circ, "plate-circle", 0.83), 0.88)
+        self.assertLess(optical_target(rect, "plate-rect", 0.83), 0.83)
+        self.assertAlmostEqual(optical_target(rect, "plate-rounded", 0.83), 0.83)
+        sq = plan(analyze(rounded_rect(212)), "plate-rounded")
+        self.assertEqual(sq.reason, "round_plate")
+        self.assertAlmostEqual(sq.target_ratio, 0.83)
 
     def test_large_icon_shrinks(self) -> None:
         st = analyze(rounded_rect(252))
@@ -89,21 +109,21 @@ class TestPlanDeadband(unittest.TestCase):
 
     def test_glyph_adds_plate(self) -> None:
         st = analyze(bare_glyph())
-        decision = plan(st, "glyph", target=0.88, deadband=0.02, inner=0.72)
+        decision = plan(st, "glyph", target=0.83, deadband=0.02, inner=0.70)
         self.assertEqual(decision.action, "add_plate")
-        self.assertAlmostEqual(decision.inner_target_ratio, 0.88 * 0.72, places=6)
-        self.assertAlmostEqual(decision.scale, 0.88 * 0.72 / st.source_ratio)
+        self.assertAlmostEqual(decision.inner_target_ratio, 0.83 * 0.70, places=6)
+        self.assertAlmostEqual(decision.scale, 0.83 * 0.70 / st.source_ratio)
 
     def test_deadband_edges(self) -> None:
-        # boundary values via synthetic metrics
+        # boundary values via synthetic metrics anchored at squircle fill (eff == target)
         base = analyze(rounded_rect(200))
-        lower = IconMetrics(**{**base.as_dict(), "source_ratio": 0.86})
+        lower = IconMetrics(**{**base.as_dict(), "hull_fill": 0.927, "source_ratio": 0.81})
         self.assertEqual(plan(lower, "plate-rect").action, "keep")
-        outside = IconMetrics(**{**base.as_dict(), "source_ratio": 0.859})
+        outside = IconMetrics(**{**base.as_dict(), "hull_fill": 0.927, "source_ratio": 0.809})
         self.assertEqual(plan(outside, "plate-rect").action, "enlarge")
-        upper = IconMetrics(**{**base.as_dict(), "source_ratio": 0.90})
+        upper = IconMetrics(**{**base.as_dict(), "hull_fill": 0.927, "source_ratio": 0.85})
         self.assertEqual(plan(upper, "plate-rect").action, "keep")
-        beyond = IconMetrics(**{**base.as_dict(), "source_ratio": 0.901})
+        beyond = IconMetrics(**{**base.as_dict(), "hull_fill": 0.927, "source_ratio": 0.851})
         self.assertEqual(plan(beyond, "plate-rect").action, "shrink")
 
 

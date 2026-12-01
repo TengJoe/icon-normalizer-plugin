@@ -5,4 +5,4 @@ API_VERSION = 1
 
 #: Bumped whenever the analyzer/renderer math or PNG encoding changes, so the
 #: preview cache stops serving renders from a different pipeline.
-CORE_VERSION = "3"
+CORE_VERSION = "4"

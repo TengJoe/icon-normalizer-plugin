@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 
 from icon_normalizer.config_store import ConfigStore, PolicyDefaults  # noqa: E402
-from icon_normalizer.core.analyzer import analyze  # noqa: E402
+from icon_normalizer.core.analyzer import analyze, optical_target  # noqa: E402
 from icon_normalizer.core.engine import Engine, EngineConfig  # noqa: E402
 from icon_normalizer.core.renderer import normalize  # noqa: E402
 from icon_normalizer.core.resolver import load_image  # noqa: E402
@@ -25,7 +25,7 @@ class PreviewTests(unittest.TestCase):
         self.box = Sandbox()
         self.addCleanup(self.box.close)
         self.box.base_icon("fixture-small", 198)   # enlarge
-        self.box.base_icon("fixture-keep", 224)    # within deadband
+        self.box.base_icon("fixture-keep", 206)    # within deadband
         make_desktop(self.box.system_apps / "small.desktop", "Small", "fixture-small")
         make_desktop(self.box.system_apps / "keep.desktop", "Keep", "fixture-keep")
         # produce a scan snapshot via the real engine (read-only path)
@@ -99,7 +99,9 @@ class PreviewTests(unittest.TestCase):
             result = self._preview(group, size)
             original = load_image(str(group["source_path"]))[0]
             st = analyze(original)
-            reference, _info = normalize(original, st, "plate-rect", size, 0.88, 0.72)
+            reference, _info = normalize(
+                original, st, "plate-rect", size, optical_target(st, "plate-rect", 0.83), 0.70
+            )
             import base64
             import io
 
@@ -174,6 +176,39 @@ class PreviewTests(unittest.TestCase):
         self.assertLessEqual(
             max(f.stat().st_size for f in cache_files), 2 * 1024 * 1024
         )
+
+    def test_plate_rounded_within_deadband_renders_and_clips_preview(self) -> None:
+        from PIL import Image, ImageDraw
+
+        path = self.box.base / "256x256" / "apps" / "fixture-square.png"
+        img = Image.new("RGBA", (256, 256))
+        ImageDraw.Draw(img).rectangle((22, 22, 234, 234), fill=(255, 64, 64, 255))  # 213/256=0.832
+        img.save(path)
+        make_desktop(self.box.system_apps / "square.desktop", "Square", "fixture-square")
+        engine = self._engine()
+        engine.sync(apply=False)
+        self._write_last_scan()
+        group = self._group("fixture-square")
+        store = ConfigStore(self.box.state, PolicyDefaults(base_theme="FixtureBase"))
+        store.write_rules_if_changed({
+            "schema_version": 1,
+            "icons": {
+                group["icon_id"]: {
+                    "skip": False,
+                    "classification": "plate-rounded",
+                    "source_sha256": group["source_sha256"],
+                }
+            },
+        })
+        res = preview(
+            {"icon_id": group["icon_id"], "source_sha256": group["source_sha256"], "size": 128},
+            paths=self._paths(), store=store, policy=store.load_policy(), revision="0" * 64,
+        )
+        import base64
+        import io
+
+        out_img = Image.open(io.BytesIO(base64.b64decode(res["proposed_png_base64"]))).convert("RGBA")
+        self.assertLess(analyze(out_img).corner_alpha, 0.1)
 
     def _opaque_core_ratio(self, b64: str, size: int) -> float:
         import base64

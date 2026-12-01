@@ -38,7 +38,7 @@ PER_CLASS = 4
 FIELDS = (
     "core_bbox", "full_bbox", "source_ratio", "strict_ratio", "width_ratio",
     "height_ratio", "fill", "ring", "ellipse_iou", "aspect", "cx", "cy",
-    "corner_alpha",
+    "corner_alpha", "hull_fill",
 )
 
 

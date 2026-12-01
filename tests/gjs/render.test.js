@@ -114,4 +114,15 @@ test('normalize clamps artwork that would overflow its shadow', () => {
     assertTrue(info.shadow_clamped, 'clamped');
 });
 
+test('normalize clips corners for plate-rounded even inside shadow halo', () => {
+    const source = pixbufRGBA(128, 128, (x, y) => {
+        if (x >= 12 && x < 116 && y >= 12 && y < 116) return [220, 40, 40, 255];
+        if (x >= 4 && x < 124 && y >= 4 && y < 124) return [0, 0, 0, 24];
+        return [0, 0, 0, 0];
+    });
+    const metrics = analyze(source);
+    const {pixbuf} = normalize(source, metrics, 'plate-rounded', {size: 128, target: 0.83});
+    assertTrue(analyze(pixbuf).corner_alpha < 0.1, 'square core corners clipped');
+});
+
 await report();

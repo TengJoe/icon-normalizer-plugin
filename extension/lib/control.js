@@ -443,10 +443,12 @@ export class LocalControl {
             : fitPixbuf(pixbuf, size);
         let proposed = original;
         const info = {source_ratio: metrics.source_ratio};
-        if (!skipped && action !== 'keep') {
-            const normalized = normalize(pixbuf, metrics, cls, {size, target, inner});
+        if (!skipped && (action !== 'keep' || cls === 'plate-rounded')) {
+            const normalized = normalize(pixbuf, metrics, cls, {
+                size, target: decision.target_ratio, inner,
+            });
             proposed = normalized.pixbuf;
-            info.target_ratio = target;
+            info.target_ratio = round4(decision.target_ratio);
             info.size = size;
             info.measured_after_ratio = round4(analyze(proposed).source_ratio);
         } else {

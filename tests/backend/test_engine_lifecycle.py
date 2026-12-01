@@ -37,7 +37,7 @@ class EngineLifecycle(unittest.TestCase):
         make_desktop(self.box.system_apps / "alias.desktop", "Alias", "fixture-one")
         make_desktop(self.box.system_apps / "masked.desktop", "Masked", "fixture-one")
         make_desktop(self.box.apps / "masked.desktop", "Mask", "fixture-one", extra="Hidden=true")
-        self.box.base_icon("fixture-keep", 224)
+        self.box.base_icon("fixture-keep", 206)
         make_desktop(self.box.system_apps / "keep.desktop", "Keep", "fixture-keep")
         self.original_absolute = self.box.root / "vendor" / "icon.png"
         make_icon(self.original_absolute, 200, "blue")

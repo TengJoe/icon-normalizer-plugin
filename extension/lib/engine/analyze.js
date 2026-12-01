@@ -19,6 +19,8 @@ export const CLASSES = ['plate-rect', 'plate-rounded', 'plate-circle', 'artwork'
 
 /** A plate whose corners stay this opaque is considered square-cornered. */
 export const SHARP_CORNER_ALPHA = 0.5;
+export const SQUIRCLE_FILL_REF = 0.927;
+export const OPTICAL_FILL_MIN = 0.35;
 
 export class AnalysisError extends Error {
     constructor(message) {
@@ -62,13 +64,29 @@ export function analyze(pb) {
     const h = y1 - y0;
 
     let coreHits = 0;
+    const leftIdx = new Int32Array(h);
+    const rightIdx = new Int32Array(h);
+    const hasRow = new Uint8Array(h);
     for (let y = y0; y < y1; y++) {
+        const ry = y - y0;
         const row = y * width;
+        let first = -1, last = -1;
         for (let x = x0; x < x1; x++) {
-            if (alpha[row + x] > CORE_ALPHA) coreHits++;
+            if (alpha[row + x] > CORE_ALPHA) {
+                coreHits++;
+                const rx = x - x0;
+                if (first === -1) first = rx;
+                last = rx;
+            }
+        }
+        if (first !== -1) {
+            hasRow[ry] = 1;
+            leftIdx[ry] = first;
+            rightIdx[ry] = last;
         }
     }
     const fill = coreHits / (w * h);
+    const hullFill = convexHullFill(hasRow, leftIdx, rightIdx, w, h);
 
     // Inscribed-ellipse IoU over the core box.
     let both = 0, either = 0;
@@ -135,7 +153,54 @@ export function analyze(pb) {
         cx: (x0 + x1) / 2,
         cy: (y0 + y1) / 2,
         corner_alpha: cornerAlpha,
+        hull_fill: hullFill,
     };
+}
+
+function cross2d(ox, oy, ax, ay, bx, by) {
+    return (ax - ox) * (by - oy) - (ay - oy) * (bx - ox);
+}
+
+function convexHullFill(hasRow, leftIdx, rightIdx, w, h) {
+    let any = false;
+    const leftChain = [];
+    for (let ry = 0; ry < h; ry++) {
+        if (!hasRow[ry]) continue;
+        any = true;
+        const lx = leftIdx[ry];
+        for (const [px, py] of [[lx, ry], [lx, ry + 1]]) {
+            while (leftChain.length >= 2) {
+                const o = leftChain[leftChain.length - 2];
+                const a = leftChain[leftChain.length - 1];
+                if (cross2d(o[0], o[1], a[0], a[1], px, py) >= 0) leftChain.pop();
+                else break;
+            }
+            leftChain.push([px, py]);
+        }
+    }
+    if (!any) return 0;
+    const rightChain = [];
+    for (let ry = h - 1; ry >= 0; ry--) {
+        if (!hasRow[ry]) continue;
+        const rx = rightIdx[ry] + 1;
+        for (const [px, py] of [[rx, ry + 1], [rx, ry]]) {
+            while (rightChain.length >= 2) {
+                const o = rightChain[rightChain.length - 2];
+                const a = rightChain[rightChain.length - 1];
+                if (cross2d(o[0], o[1], a[0], a[1], px, py) >= 0) rightChain.pop();
+                else break;
+            }
+            rightChain.push([px, py]);
+        }
+    }
+    const poly = leftChain.concat(rightChain);
+    let area2 = 0;
+    for (let i = 0; i < poly.length; i++) {
+        const [xa, ya] = poly[i];
+        const [xb, yb] = poly[(i + 1) % poly.length];
+        area2 += xa * yb - ya * xb;
+    }
+    return Math.min(1.0, Math.abs(area2) / (2.0 * w * h));
 }
 
 /**
@@ -165,7 +230,8 @@ export function classify(metrics) {
  */
 export function suggestClass(metrics) {
     if (metrics.fill >= RECT_FILL_MIN && metrics.ring >= RECT_RING_MIN
-            && metrics.corner_alpha >= SHARP_CORNER_ALPHA)
+            && metrics.corner_alpha >= SHARP_CORNER_ALPHA
+            && metrics.aspect >= 0.85 && metrics.aspect <= 1.18)
         return 'plate-rounded';
     return null;
 }
@@ -181,7 +247,17 @@ export function suggestClass(metrics) {
  * @returns {{action: string, reason: string, target_ratio: number,
  *            inner_target_ratio: number|null, scale: number}}
  */
-export function plan(metrics, cls, target = 0.88, deadband = 0.02, inner = 0.72) {
+export function opticalTarget(metrics, cls, target) {
+    if (cls === 'glyph' || cls === 'plate-rounded') return target;
+    const fillVal = Number.isFinite(metrics.hull_fill) ? metrics.hull_fill : metrics.fill;
+    if (!Number.isFinite(fillVal) || fillVal <= 0) return target;
+    const raw = target * Math.sqrt(SQUIRCLE_FILL_REF / Math.max(fillVal, OPTICAL_FILL_MIN));
+    const lo = Math.max(0.50, target * 0.94);
+    const hi = Math.min(Math.max(target, 0.94), target * 1.10);
+    return Math.min(Math.max(raw, lo), hi);
+}
+
+export function plan(metrics, cls, target = 0.83, deadband = 0.02, inner = 0.70) {
     const src = metrics.source_ratio;
     if (cls === 'glyph') {
         return {
@@ -192,20 +268,22 @@ export function plan(metrics, cls, target = 0.88, deadband = 0.02, inner = 0.72)
             scale: target * inner / src,
         };
     }
-    if (src >= target - deadband - 1e-9 && src <= target + deadband + 1e-9) {
+    const eff = opticalTarget(metrics, cls, target);
+    const inBand = src >= eff - deadband - 1e-9 && src <= eff + deadband + 1e-9;
+    if (inBand && cls !== 'plate-rounded') {
         return {
             action: 'keep',
             reason: 'within_deadband',
-            target_ratio: target,
+            target_ratio: eff,
             inner_target_ratio: null,
             scale: 1.0,
         };
     }
     return {
-        action: src < target ? 'enlarge' : 'shrink',
-        reason: 'outside_deadband',
-        target_ratio: target,
+        action: src > eff + 1e-9 ? 'shrink' : 'enlarge',
+        reason: (inBand && cls === 'plate-rounded') ? 'round_plate' : 'outside_deadband',
+        target_ratio: eff,
         inner_target_ratio: null,
-        scale: target / src,
+        scale: eff / src,
     };
 }

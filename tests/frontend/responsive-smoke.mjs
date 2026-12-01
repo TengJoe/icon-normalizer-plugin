@@ -246,7 +246,7 @@ async function run() {
         check(pages.rules._loadedRevision, 'Save lost revision');
         pages.rules._dirty = false;
         await pages.rules.refresh(null, {discard: true});
-        check(pages.rules._targetSpin.get_value() === 92, 'Reopening did not retain saved policy');
+        check(pages.rules._targetSpin.get_value() === 88, 'Reopening did not retain saved policy');
         const revision = pages.rules._loadedRevision;
         // BUSY is retryable by protocol: another writer (the machine's own
         // timer, or a previous fixture) can hold sync.lock for a moment.

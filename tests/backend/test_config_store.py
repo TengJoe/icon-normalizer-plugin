@@ -21,7 +21,7 @@ class TestConfigStore(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             store = self._store(Path(tmp))
             policy = store.load_policy()
-            self.assertEqual(policy.target, 0.88)
+            self.assertEqual(policy.target, 0.83)
             self.assertEqual(policy.base_theme, "FixtureBase")
             self.assertEqual(len(policy.sizes), 9)
 
@@ -94,7 +94,7 @@ class TestConfigStore(unittest.TestCase):
             policy = Policy(base_theme="FixtureBase")
             updated = store.apply_patch(policy, {"target": 0.9})
             self.assertEqual(updated.target, 0.9)
-            self.assertEqual(policy.target, 0.88)  # immutable
+            self.assertEqual(policy.target, 0.83)  # immutable
             with self.assertRaises(ValueError):
                 store.apply_patch(policy, {"deadband": 0.9})
 

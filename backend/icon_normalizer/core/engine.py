@@ -341,7 +341,7 @@ class Engine:
 
         # ---- phase C: decisions, skips, render dispatch -------------------
         plans: dict[str, _IconPlan] = {}
-        render_jobs: list[tuple[str, Path, IconMetrics, str, list[int]]] = []
+        render_jobs: list[tuple[str, Path, IconMetrics, str, list[int], float]] = []
         for icon in order:
             if icon not in refs_by_icon:
                 continue
@@ -408,7 +408,7 @@ class Engine:
                 rows.append(row)
                 continue
             rows.append(row)
-            if decision.action == "keep":
+            if decision.action == "keep" and cls != "plate-rounded":
                 continue
             absolute = Path(icon).is_absolute()
             if not absolute and not _THEME_NAME_RE.fullmatch(icon):
@@ -429,7 +429,7 @@ class Engine:
             )
             plans[icon] = plan_record
             if missing_sizes:
-                render_jobs.append((icon, path, metrics, cls, missing_sizes))
+                render_jobs.append((icon, path, metrics, cls, missing_sizes, decision.target_ratio))
 
         if conflicts:
             reject_conflicts(conflicts)
@@ -438,8 +438,8 @@ class Engine:
         if render_jobs:
             with ThreadPoolExecutor(max_workers=self.config.max_workers) as pool:
                 futures = {
-                    pool.submit(self._render_sizes, icon, path, metrics, cls, job_sizes): icon
-                    for icon, path, metrics, cls, job_sizes in render_jobs
+                    pool.submit(self._render_sizes, icon, path, metrics, cls, job_sizes, target_ratio): icon
+                    for icon, path, metrics, cls, job_sizes, target_ratio in render_jobs
                 }
                 for future, icon in futures.items():
                     render_outputs[icon] = future.result()  # render failures abort the run
@@ -581,14 +581,16 @@ class Engine:
         metrics: IconMetrics,
         cls: str,
         sizes: list[int],
+        target_ratio: float | None = None,
     ) -> dict[int, tuple[bytes, dict[str, Any]]]:
         img, _meta = load_image(path)
         policy = self.config.policy
+        eff_target = policy.target if target_ratio is None else target_ratio
         plate_dark = _glyph_is_dark_plate(img) if cls == "glyph" else None
         out: dict[int, tuple[bytes, dict[str, Any]]] = {}
         for n in sizes:
             image, info = normalize(
-                img, metrics, cls, n, policy.target, policy.inner, plate_dark=plate_dark
+                img, metrics, cls, n, eff_target, policy.inner, plate_dark=plate_dark
             )
             out[n] = (_png_bytes(image), info.as_dict())
         return out

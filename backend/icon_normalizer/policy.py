@@ -13,9 +13,9 @@ from typing import Any, Mapping
 
 SCHEMA_VERSION = 2
 
-DEFAULT_TARGET = 0.88
+DEFAULT_TARGET = 0.83
 DEFAULT_DEADBAND = 0.02
-DEFAULT_INNER = 0.72
+DEFAULT_INNER = 0.70
 
 #: The fixed nine-rung native size ladder; files are provided at every rung so
 #: desktop renderers never float-interpolate.
@@ -27,7 +27,7 @@ RANGES: dict[str, tuple[float, float]] = {
     "inner": (0.40, 0.95),
 }
 
-CLASSES = ("plate-rect", "plate-circle", "artwork", "glyph")
+CLASSES = ("plate-rect", "plate-rounded", "plate-circle", "artwork", "glyph")
 
 POLICY_KEYS = ("target", "deadband", "inner", "sizes", "base_theme")
 

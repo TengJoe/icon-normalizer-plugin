@@ -16,7 +16,7 @@ Icon normalization, custom profiles, and automatic maintenance for GNOME.
 
 </div>
 
-**In one sentence:** icons in the dock and the app grid come from different design systems, so some hug the edges while others carry a lot of padding. Icon Normalizer brings each icon body to the same coverage (presets 83% / 88% / 92%) and adds a backplate to bare glyphs that lack one — **without touching the original artwork**.
+**In one sentence:** icons in the dock and the app grid come from different design systems, so some hug the edges while others carry a lot of padding. Icon Normalizer brings each icon to a balanced optical weight via convex-hull area compensation (presets 78% / 83% / 88%) and adds a backplate to bare glyphs that lack one — **without touching the original artwork**.
 
 <details>
 <summary>How does this relate to Dash to Dock?</summary>
@@ -35,14 +35,12 @@ GJS handles the GNOME panel, theme events and preferences. An on-demand Python w
 
 ![Icon Normalizer preview: ChatGPT, Cursor, Discord, Telegram, Chrome and Firefox on equal canvases, original versus normalized, plus four common actions](docs/assets/icon-normalizer-overview-actual.png)
 
-*Real PNG layout, no AI re-rendering. Standard preset: 88% target coverage, ±2 percentage points deadband, 72% glyph inner coverage.*
+*Real PNG layout, no AI re-rendering. Default standard preset is now 83% / ±2% / 70% with AOSP-style convex-hull optical area balancing.*
 
 <details>
-<summary>Why can circles and squares still look different in size after normalization?</summary>
+<summary>How are circles, squares, and irregular icons balanced to feel visually equal?</summary>
 
-The algorithm normalizes the **longest edge of the icon body as a share of the canvas**; it does not promise equal visual area or visual weight for every shape. Inner padding inside existing backplates is preserved.
-
-Both rows in the image use the same canvas size. ChatGPT and Cursor are enlarged, Discord and Firefox are shrunk; Telegram and Chrome are already within the deadband and stay as-is. Application icons and trademarks belong to their respective owners and do not imply endorsement.
+Rather than normalizing the bounding-box longest edge alone, the planner measures each icon's **convex-hull fill fraction** anchored to a standard squircle (~92.7% fill) and compensates by `sqrt(ref / fill)`: under the `83%` standard preset, sharp squares sit near `80%`, squircles stay at `83%`, and circles scale smoothly up to `~90%` so every silhouette carries balanced visual weight. Inner padding inside existing backplates is preserved.
 
 </details>
 
@@ -85,7 +83,7 @@ For an upgrade from the in-process GJS version, first disable Icon Normalizer. A
 | **App icons** | Search, filter (including "has rule"), compare original and candidate previews, manage per-icon skip rules |
 | **Maintenance** | Check status, apply and activate now, toggle automatic maintenance, theme following, language and the panel button |
 
-**Suggested order: preview → tune → save and apply.** The standard preset is **88% / ±2 points / 72%**, with output sizes `16 / 24 / 32 / 48 / 64 / 96 / 128 / 256 / 512 px`.
+**Suggested order: preview → tune → save and apply.** The standard preset is **83% / ±2 points / 70%** (Compact `78% / 68%`, Full `88% / 72%`), with output sizes `16 / 24 / 32 / 48 / 64 / 96 / 128 / 256 / 512 px`.
 
 <details>
 <summary>How do custom profiles take effect?</summary>

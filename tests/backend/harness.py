@@ -95,9 +95,9 @@ class Sandbox:
     def write_config(self, **overrides: Any) -> None:
         config = {
             "schema_version": 2,
-            "target": 0.88,
+            "target": 0.83,
             "deadband": 0.02,
-            "inner": 0.72,
+            "inner": 0.70,
             "sizes": SIZES,
             "base_theme": "FixtureBase",
         }

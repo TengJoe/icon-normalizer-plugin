@@ -17,7 +17,7 @@ class UsageRegressions(unittest.TestCase):
         self.box = Sandbox()
         self.addCleanup(self.box.close)
         self.source = self.box.base_icon("fixture-rule", 200)
-        self.box.base_icon("fixture-keep", 224)
+        self.box.base_icon("fixture-keep", 206)
         make_desktop(self.box.system_apps / "rule.desktop", "Rule", "fixture-rule")
         make_desktop(self.box.system_apps / "keep.desktop", "Keep", "fixture-keep")
         self.groups = {g["icon_name"]: g for g in self.call("scan")["groups"]}

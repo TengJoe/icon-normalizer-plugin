@@ -384,7 +384,7 @@ function buildShadow(size, platePx, origin, dy) {
  * @returns {{pixbuf: object, info: object}}
  */
 export function normalize(source, metrics, cls, options = {}) {
-    const {size = 256, target = 0.88, inner = 0.72} = options;
+    const {size = 256, target = 0.83, inner = 0.70} = options;
     const core = metrics.core_bbox;
     const full = metrics.full_bbox;
     const extent = Math.max(core[2] - core[0], core[3] - core[1]);
@@ -408,8 +408,23 @@ export function normalize(source, metrics, cls, options = {}) {
         shadow = buildShadow(size, targetPx, origin, Math.max(1, pyRound(size * 0.01)));
     }
     if (cls === "plate-rounded") {
-        // Keep the artwork but replace its silhouette with a squircle.
-        crop = multiplyAlpha(crop, squircleMaskFor(crop.get_width(), crop.get_height()));
+        // Keep the artwork but replace its core plate silhouette with a
+        // squircle aligned to core_bbox inside the cropped full_bbox.
+        const fullW = crop.get_width();
+        const fullH = crop.get_height();
+        const coreW = core[2] - core[0];
+        const coreH = core[3] - core[1];
+        const coreMask = squircleMaskFor(coreW, coreH);
+        const mask = new Uint8Array(fullW * fullH);
+        const ox = core[0] - full[0];
+        const oy = core[1] - full[1];
+        for (let y = 0; y < coreH; y++) {
+            const dstRow = (oy + y) * fullW + ox;
+            const srcRow = y * coreW;
+            for (let x = 0; x < coreW; x++)
+                mask[dstRow + x] = coreMask[srcRow + x];
+        }
+        crop = multiplyAlpha(crop, mask);
     }
 
     const desired = cls === "glyph" ? pyRound(targetPx * inner) : targetPx;

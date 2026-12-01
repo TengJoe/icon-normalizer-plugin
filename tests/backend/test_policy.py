@@ -21,11 +21,11 @@ from icon_normalizer.policy import (  # noqa: E402
 class TestPolicy(unittest.TestCase):
     def test_defaults_match_validated_baseline(self) -> None:
         policy = Policy()
-        self.assertEqual(policy.target, 0.88)
+        self.assertEqual(policy.target, 0.83)
         self.assertEqual(policy.deadband, 0.02)
-        self.assertEqual(policy.inner, 0.72)
+        self.assertEqual(policy.inner, 0.70)
         self.assertEqual(policy.sizes, SIZE_LADDER)
-        validate_policy({"target": 0.88, "deadband": 0.02, "inner": 0.72,
+        validate_policy({"target": 0.83, "deadband": 0.02, "inner": 0.70,
                          "sizes": list(SIZE_LADDER), "base_theme": "hicolor"})
 
     def test_out_of_range_rejected(self) -> None:
@@ -78,7 +78,7 @@ class TestPolicy(unittest.TestCase):
         self.assertEqual(e, f)
 
     def test_revision_from_mapping_matches_dataclass(self) -> None:
-        raw = {"target": 0.88, "deadband": 0.02, "inner": 0.72,
+        raw = {"target": 0.83, "deadband": 0.02, "inner": 0.70,
                "sizes": list(SIZE_LADDER), "base_theme": "Yaru"}
         self.assertEqual(
             revision_from_mapping(raw, {}),

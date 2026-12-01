@@ -179,7 +179,7 @@ def preview(
     metrics: dict[str, Any] = {"source_ratio": st.source_ratio}
     key = cache_key(current_sha, effective, args["size"], cls, skipped)
     cache_file = paths.preview_root / (key + ".png")
-    if skipped or action == "keep":
+    if skipped or (action == "keep" and cls != "plate-rounded"):
         proposed_img = original_img.copy()
         metrics["note"] = (
             "skipped: vendor artwork at this size"
@@ -191,7 +191,7 @@ def preview(
             proposed_img = load_png(cache_file)
         else:
             proposed_img, _ = normalize(
-                img, st, cls, args["size"], effective_target, effective_inner)
+                img, st, cls, args["size"], decision.target_ratio, effective_inner)
             tmp = paths.preview_root / ("." + key + ".tmp")
             proposed_img.save(tmp, format="PNG")
             os.replace(tmp, cache_file)
@@ -199,7 +199,7 @@ def preview(
         measured = analyze(proposed_img).source_ratio
         metrics = {
             "source_ratio": st.source_ratio,
-            "target_ratio": effective_target,
+            "target_ratio": round(decision.target_ratio, 4),
             "size": args["size"],
             "measured_after_ratio": round(measured, 4),
         }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import {
-    analyze, classify, plan, suggestClass, AnalysisError,
+    analyze, classify, opticalTarget, plan, suggestClass, AnalysisError,
     CORE_ALPHA,
 } from '../../extension/lib/engine/analyze.js';
 import {bboxOf, pyRound} from '../../extension/lib/engine/util.js';
@@ -83,6 +83,12 @@ test('a circle does not suggest plate-rounded', () => {
     assertNull(suggestClass(metrics), 'suggestion');
 });
 
+test('a non-square rectangle does not suggest plate-rounded', () => {
+    const metrics = analyze(pixbufFromAlpha(64, 64, (x, y) =>
+        (x >= 4 && x < 60 && y >= 18 && y < 46) ? 255 : 0));
+    assertNull(suggestClass(metrics), 'wide rectangle not squircled');
+});
+
 test('plan keeps in-tolerance artwork and moves out-of-tolerance artwork', () => {
     const at = ratio => ({source_ratio: ratio});
     assertEqual(plan(at(0.83), 'artwork', 0.83, 0.02, 0.7).action, 'keep', 'exact target');
@@ -93,6 +99,20 @@ test('plan keeps in-tolerance artwork and moves out-of-tolerance artwork', () =>
     const glyph = plan(at(0.60), 'glyph', 0.83, 0.02, 0.7);
     assertEqual(glyph.action, 'add_plate', 'glyph action');
     assertClose(glyph.scale, 0.83 * 0.7 / 0.60, 1e-12, 'glyph scale');
+});
+
+test('opticalTarget boosts circle diameter over square at the same target', () => {
+    const sq = analyze(pixbufFromAlpha(64, 64, opaque));
+    assertClose(sq.hull_fill, 1.0, 1e-12, 'square hull_fill');
+    const r = 32;
+    const circ = analyze(pixbufFromAlpha(64, 64, (x, y) =>
+        (((x + 0.5 - r) / r) ** 2 + ((y + 0.5 - r) / r) ** 2) <= 1 ? 255 : 0));
+    assertTrue(opticalTarget(circ, 'plate-circle', 0.83) > 0.88, 'circle gets higher target');
+    assertTrue(opticalTarget(sq, 'plate-rect', 0.83) < 0.83, 'square gets lower target');
+    assertClose(opticalTarget(sq, 'plate-rounded', 0.83), 0.83, 1e-12, 'plate-rounded keeps target');
+    const roundedPlan = plan(analyze(pixbufFromAlpha(64, 64, (x, y) =>
+        (x >= 5 && x < 59 && y >= 5 && y < 59) ? 255 : 0)), 'plate-rounded', 0.83, 0.02, 0.7);
+    assertEqual(roundedPlan.reason, 'round_plate', 'plate-rounded still renders inside deadband');
 });
 
 test('an image with no opaque core is rejected', () => {

@@ -73,8 +73,8 @@ class TestNormalize(unittest.TestCase):
             st = analyze(src)
             out, info = normalize(src, st, "plate-rect", 256)
             measured = analyze(out).source_ratio
-            self.assertAlmostEqual(measured, 0.88, delta=0.01, msg=f"extent={extent}")
-            self.assertEqual(info.desired_content_core_pixels, round(256 * 0.88))
+            self.assertAlmostEqual(measured, 0.83, delta=0.01, msg=f"extent={extent}")
+            self.assertEqual(info.desired_content_core_pixels, round(256 * 0.83))
             self.assertLessEqual(abs(info.pixel_target_error), 1)
 
     def test_glyph_render_includes_plate_and_shadow(self) -> None:
@@ -90,7 +90,7 @@ class TestNormalize(unittest.TestCase):
         self.assertEqual(plate_center, 255)
         # inner glyph kept near target*inner
         measured = analyze(out).source_ratio
-        self.assertAlmostEqual(measured, 0.88, delta=0.015)
+        self.assertAlmostEqual(measured, 0.83, delta=0.015)
 
     def test_shadow_clamped_for_wide_halo(self) -> None:
         # artwork with a huge faint halo: safe scale clamps below target
@@ -106,7 +106,7 @@ class TestNormalize(unittest.TestCase):
         )
         safe = (256 / 2 - 0.5) / half_extent
         self.assertAlmostEqual(info.effective_scale_native, safe, places=9)
-        self.assertLess(info.effective_scale_native, 0.88 / (st.core_bbox[2] - st.core_bbox[0]) * 256)
+        self.assertLess(info.effective_scale_native, 0.83 / (st.core_bbox[2] - st.core_bbox[0]) * 256)
 
     def test_render_info_round_trip(self) -> None:
         src = rounded_rect(198)
@@ -123,7 +123,7 @@ class TestNormalize(unittest.TestCase):
             out, info = normalize(src, st, "plate-rect", size)
             measured = analyze(out).source_ratio
             pixels[size] = info.content_core_pixels
-            self.assertAlmostEqual(measured, 0.88, delta=0.02)
+            self.assertAlmostEqual(measured, 0.83, delta=0.02)
         self.assertLess(pixels[16], pixels[48])
         self.assertLess(pixels[48], pixels[128])
         self.assertLess(pixels[128], pixels[256])
@@ -133,6 +133,15 @@ class TestNormalize(unittest.TestCase):
         out = fit_original(src, 256)
         self.assertEqual(out.size, (256, 256))
         self.assertAlmostEqual(analyze(out).source_ratio, 224 / 256, delta=0.005)
+
+    def test_plate_rounded_clips_core_corners_with_shadow_halo(self) -> None:
+        src = Image.new("RGBA", (256, 256))
+        ImageDraw.Draw(src).rectangle((8, 8, 247, 247), outline=(0, 0, 0, 24), width=2)
+        ImageDraw.Draw(src).rectangle((24, 24, 231, 231), fill=(255, 0, 0, 255))
+        st = analyze(src)
+        out, _info = normalize(src, st, "plate-rounded", 256, target=0.88)
+        out_st = analyze(out)
+        self.assertLess(out_st.corner_alpha, 0.1)
 
 
 def make_icon_png(extent: int) -> Image.Image:

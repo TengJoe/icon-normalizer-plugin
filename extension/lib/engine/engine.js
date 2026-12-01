@@ -86,7 +86,7 @@ export function driveSliced(generator, sliceMs = 20) {
 
 // Shared rendering-core version; must match backend version.py CORE_VERSION.
 // tools/parity.py asserts the two engines derive identical fingerprints.
-const CORE_VERSION = '3';
+const CORE_VERSION = '4';
 
 /** Sort keys and join compactly, matching Python json.dumps(sort_keys=True,
  * ensure_ascii=False, separators=(",", ":")). */
@@ -302,13 +302,14 @@ export class Engine {
      * @param {number[]} sizes
      * @returns {Record<number, {bytes: Uint8Array, info: object}>}
      */
-    renderSizes(path, metrics, cls, sizes) {
+    renderSizes(path, metrics, cls, sizes, targetRatio) {
         const pixbuf = loadPixbuf(path);
         const policy = this.config.policy;
+        const target = Number.isFinite(targetRatio) ? targetRatio : policy.target;
         const out = {};
         for (const size of sizes) {
             const {pixbuf: rendered, info} = normalize(pixbuf, metrics, cls, {
-                size, target: policy.target, inner: policy.inner,
+                size, target, inner: policy.inner,
             });
             out[size] = {bytes: pngBytes(rendered), info};
         }
@@ -687,7 +688,7 @@ export class Engine {
                 continue;
             }
             rows.push(row);
-            if (decision.action === 'keep') continue;
+            if (decision.action === 'keep' && cls !== 'plate-rounded') continue;
             const absolute = icon.startsWith('/');
             if (!absolute && !/^[A-Za-z0-9._+-]+$/.test(icon)) {
                 unresolved.push({icon_name: icon, error: 'Unsupported theme icon name'});
@@ -701,7 +702,11 @@ export class Engine {
                 conflicts, expected);
             plans[icon] = {icon, path, digest, refs, names, metrics, cls, decision, row,
                 outputName, inputKey, prior, reusable};
-            if (missing.length) renderJobs.push({icon, path, metrics, cls, sizes: missing});
+            if (missing.length) {
+                renderJobs.push({
+                    icon, path, metrics, cls, sizes: missing, target: decision.target_ratio,
+                });
+            }
         }
         if (conflicts.length) throw new Error('conflicts: ' + conflicts.join(', '));
 
@@ -712,7 +717,7 @@ export class Engine {
         let rendered = 0;
         for (const job of renderJobs) {
             renderOutputs[job.icon] = this.renderSizes(
-                job.path, job.metrics, job.cls, job.sizes);
+                job.path, job.metrics, job.cls, job.sizes, job.target);
             rendered++;
             // Rendering dominates a full pass (measured ~266 ms per icon), so
             // report per icon instead of leaving the UI on one static label.

@@ -7,6 +7,7 @@ vendor artwork untouched.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -27,6 +28,10 @@ CLASSES = ("plate-rect", "plate-rounded", "plate-circle", "artwork", "glyph")
 
 #: A plate whose corners stay this opaque is considered square-cornered.
 SHARP_CORNER_ALPHA = 0.5
+
+#: Convex-hull fill baseline (a superellipse squircle occupies ~92.7% of its box).
+SQUIRCLE_FILL_REF = 0.927
+OPTICAL_FILL_MIN = 0.35
 
 
 @dataclass(frozen=True)
@@ -71,6 +76,8 @@ class IconMetrics:
     full_alpha: int = FULL_ALPHA
     #: Mean opacity at the four corners of the core box (1.0 = square corners).
     corner_alpha: float = 1.0
+    #: Convex-hull visible fill fraction of the core box (1.0 = solid box).
+    hull_fill: float | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -89,10 +96,12 @@ class IconMetrics:
             "core_alpha": self.core_alpha,
             "full_alpha": self.full_alpha,
             "corner_alpha": self.corner_alpha,
+            "hull_fill": self.hull_fill,
         }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "IconMetrics":
+        raw_hull = data.get("hull_fill")
         return cls(
             core_bbox=tuple(data["core_bbox"]),
             full_bbox=tuple(data["full_bbox"]),
@@ -109,7 +118,47 @@ class IconMetrics:
             core_alpha=int(data.get("core_alpha", CORE_ALPHA)),
             full_alpha=int(data.get("full_alpha", FULL_ALPHA)),
             corner_alpha=float(data.get("corner_alpha", 1.0)),
+            hull_fill=None if raw_hull is None else float(raw_hull),
         )
+
+
+def _convex_hull_fill(mask: np.ndarray) -> float:
+    """Convex-hull area over the core bounding box using pixel-cell outer corners."""
+    h, w = mask.shape
+    row_has = np.flatnonzero(np.asarray(mask.any(axis=1), dtype=bool))
+    if not row_has.size:
+        return 0.0
+    row_indices = [int(ry) for ry in row_has]
+    left_idx: list[int] = np.asarray(mask.argmax(axis=1)).tolist()
+    right_idx: list[int] = np.asarray(w - 1 - mask[:, ::-1].argmax(axis=1)).tolist()
+
+    def cross(o: tuple[int, int], a: tuple[int, int], b: tuple[int, int]) -> int:
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    left_chain: list[tuple[int, int]] = []
+    for ry in row_indices:
+        lx = left_idx[ry]
+        for pt in ((lx, ry), (lx, ry + 1)):
+            while len(left_chain) >= 2 and cross(left_chain[-2], left_chain[-1], pt) >= 0:
+                left_chain.pop()
+            left_chain.append(pt)
+
+    right_chain: list[tuple[int, int]] = []
+    for ry in reversed(row_indices):
+        rx = right_idx[ry] + 1
+        for pt in ((rx, ry + 1), (rx, ry)):
+            while len(right_chain) >= 2 and cross(right_chain[-2], right_chain[-1], pt) >= 0:
+                right_chain.pop()
+            right_chain.append(pt)
+
+    poly = left_chain + right_chain
+    area2 = 0
+    n = len(poly)
+    for i in range(n):
+        x_a, y_a = poly[i]
+        x_b, y_b = poly[(i + 1) % n]
+        area2 += x_a * y_b - y_a * x_b
+    return float(min(1.0, abs(area2) / (2.0 * w * h)))
 
 
 def analyze(img: Image.Image) -> IconMetrics:
@@ -161,6 +210,7 @@ def analyze(img: Image.Image) -> IconMetrics:
         cx=(x0 + x1) / 2,
         cy=(y0 + y1) / 2,
         corner_alpha=corner_alpha,
+        hull_fill=_convex_hull_fill(mask),
     )
 
 
@@ -180,11 +230,14 @@ def suggest_class(metrics: IconMetrics) -> str | None:
     """Suggest a class that the automatic table cannot prove on its own.
 
     A filled rectangular plate with fully opaque corners is a square plate;
-    on a rounded desktop grid that reads as broken. The suggestion is advisory
-    only -- applying it requires an explicit per-icon rule.
+    on a rounded desktop grid that reads as broken. Guard aspect ratio so
+    rectangular cards (banners/tiles) are not distorted by squircle clipping.
+    The suggestion is advisory only -- applying it requires an explicit per-icon
+    rule.
     """
     if (metrics.fill >= RECT_FILL_MIN and metrics.ring >= RECT_RING_MIN
-            and metrics.corner_alpha >= SHARP_CORNER_ALPHA):
+            and metrics.corner_alpha >= SHARP_CORNER_ALPHA
+            and 0.85 <= metrics.aspect <= 1.18):
         return "plate-rounded"
     return None
 
@@ -207,12 +260,31 @@ class Plan:
         }
 
 
+def optical_target(metrics: IconMetrics, cls: str, target: float) -> float:
+    """Compute an AOSP-style optically balanced target ratio from convex-hull fill.
+
+    Squares have higher visual weight than circles of the same bounding edge,
+    so we anchor on a standard squircle (fill ~0.927) and scale by sqrt(ref/fill)
+    within bounded limits. Glyph plates and plate-rounded outputs produce a
+    squircle silhouette and keep ``target`` directly.
+    """
+    if cls in ("glyph", "plate-rounded"):
+        return target
+    fill_val = metrics.hull_fill if metrics.hull_fill is not None else getattr(metrics, "fill", None)
+    if fill_val is None or fill_val <= 0:
+        return target
+    raw = target * math.sqrt(SQUIRCLE_FILL_REF / max(fill_val, OPTICAL_FILL_MIN))
+    lo = max(0.50, target * 0.94)
+    hi = min(max(target, 0.94), target * 1.10)
+    return min(max(raw, lo), hi)
+
+
 def plan(
     metrics: IconMetrics,
     cls: str,
-    target: float = 0.88,
+    target: float = 0.83,
     deadband: float = 0.02,
-    inner: float = 0.72,
+    inner: float = 0.70,
 ) -> Plan:
     """Decide the action for one icon under the target/dead-band policy."""
     src = metrics.source_ratio
@@ -224,19 +296,22 @@ def plan(
             inner_target_ratio=target * inner,
             scale=target * inner / src,
         )
-    if target - deadband - 1e-9 <= src <= target + deadband + 1e-9:
+    eff = optical_target(metrics, cls, target)
+    in_band = eff - deadband - 1e-9 <= src <= eff + deadband + 1e-9
+    if in_band and cls != "plate-rounded":
         return Plan(
             action="keep",
             reason="within_deadband",
-            target_ratio=target,
+            target_ratio=eff,
             inner_target_ratio=None,
             scale=1.0,
         )
-    action = "enlarge" if src < target else "shrink"
+    action = "shrink" if src > eff + 1e-9 else "enlarge"
+    reason = "round_plate" if in_band and cls == "plate-rounded" else "outside_deadband"
     return Plan(
         action=action,
-        reason="outside_deadband",
-        target_ratio=target,
+        reason=reason,
+        target_ratio=eff,
         inner_target_ratio=None,
-        scale=target / src,
+        scale=eff / src,
     )

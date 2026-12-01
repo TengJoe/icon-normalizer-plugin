@@ -59,7 +59,7 @@ class ControlE2E(unittest.TestCase):
         config = self.box.config_path.read_bytes()
         mtime = self.box.config_path.stat().st_mtime_ns
         rc, env = self.box.call_cli("configure", {"expected_revision": revision,
-                                                  "patch": {"target": 0.88}})
+                                                  "patch": {"target": 0.83}})
         self.assertEqual((rc, env["result"]["changed"]), (0, False))
         self.assertEqual(self.box.config_path.read_bytes(), config)
         self.assertEqual(self.box.config_path.stat().st_mtime_ns, mtime)

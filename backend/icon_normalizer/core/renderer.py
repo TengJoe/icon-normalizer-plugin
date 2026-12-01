@@ -126,8 +126,8 @@ def normalize(
     metrics: IconMetrics,
     cls: str,
     size: int = 256,
-    target: float = 0.88,
-    inner: float = 0.72,
+    target: float = 0.83,
+    inner: float = 0.70,
     *,
     plate_dark: bool | None = None,
 ) -> tuple[Image.Image, RenderInfo]:
@@ -168,10 +168,15 @@ def normalize(
         out.alpha_composite(plate, (origin, origin))
     crop = img.crop(full)
     if cls == "plate-rounded":
-        # Keep the artwork but replace its silhouette with a squircle: a
-        # square-cornered plate reads as broken on a rounded desktop grid.
-        silhouette = _superellipse_mask_cached(max(crop.width, crop.height)).resize(
-            (crop.width, crop.height), Image.Resampling.LANCZOS)
+        # Keep the artwork but replace its core plate silhouette with a
+        # squircle: masking core_bbox (rather than full_bbox) keeps outer halos
+        # from shielding opaque plate corners.
+        cw, ch = core[2] - core[0], core[3] - core[1]
+        core_mask = _superellipse_mask_cached(max(cw, ch))
+        if (cw, ch) != core_mask.size:
+            core_mask = core_mask.resize((cw, ch), Image.Resampling.LANCZOS)
+        silhouette = Image.new("L", crop.size, 0)
+        silhouette.paste(core_mask, (core[0] - full[0], core[1] - full[1]))
         rounded = crop.copy()
         rounded.putalpha(ImageChops.multiply(crop.getchannel("A"), silhouette))
         crop = rounded

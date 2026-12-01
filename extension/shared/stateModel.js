@@ -40,6 +40,7 @@ export const AUTOMATIC_LABELS = {
 
 export const CLASSIFICATION_LABELS = {
     'plate-rect': '圆角底板',
+    'plate-rounded': '直角转圆角',
     'plate-circle': '圆形底板',
     glyph: '单体Logo',
     artwork: '不规则插画',
