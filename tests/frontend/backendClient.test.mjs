@@ -34,7 +34,8 @@ function module(id) {
 }
 const entry = module(new URL('../../extension/shared/backendClient.js', import.meta.url).href);
 await entry.link((s,p) => module(s.startsWith('.') ? new URL(s,p.identifier).href : s)); await entry.evaluate();
-const {call, RequestScope} = entry.namespace;
+const {call, RequestScope, controlArgv} = entry.namespace;
+assert.deepEqual(Array.from(controlArgv('/libexec/control')), ['/libexec/control', '--json']);
 let promise = call('/control.py', 'status', {}); children.at(-1).finish();
 assert.equal((await promise).ok, true); assert.equal(timers.size,0);
 console.log('ok   successful response validates identity and removes its timer');

@@ -1,7 +1,7 @@
 {
   "uuid": "icon-normalizer@joeydeng.local",
   "name": "Icon Normalizer",
-  "description": "Normalize application icons with a separately installed Python worker. Provides theme following, per-icon rules, previews and transactional restore.",
+  "description": "Normalize application icons with a native Rust backend (Python fallback). Provides optical area balancing, theme following, per-icon rules, previews, and transactional restore.",
   "shell-version": [
     "51"
   ],

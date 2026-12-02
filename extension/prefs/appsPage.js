@@ -85,15 +85,18 @@ export class AppsPage {
 
         // ---- controls group: search + filter pills --------------------
         this._controls = new Adw.PreferencesGroup({
-            title: t('应用图标管理'),
             description: t('正在扫描…'),
         });
         this.page.add(this._controls);
 
-        const searchRow = new Adw.ActionRow({activatable: false, selectable: false});
+        const searchRow = new Adw.PreferencesRow({activatable: false, selectable: false});
         this._search = new Gtk.SearchEntry({
-            placeholder_text: t('搜索应用名称或图标名…'),
+            placeholder_text: t('搜索应用或图标…'),
             hexpand: true,
+            margin_top: 2,
+            margin_bottom: 2,
+            margin_start: 8,
+            margin_end: 8,
             css_classes: ['normalizer-search-entry'],
         });
         this._search.connect('search-changed', () => {
@@ -113,7 +116,11 @@ export class AppsPage {
             this._settings.set_string('list-filter', id);
             this._render();
         });
-        const pillsRow = new Adw.ActionRow();
+        pills.widget.set_margin_top(10);
+        pills.widget.set_margin_bottom(10);
+        pills.widget.set_margin_start(14);
+        pills.widget.set_margin_end(14);
+        const pillsRow = new Adw.PreferencesRow({activatable: false, selectable: false});
         pillsRow.set_child(pills.widget);
         this._controls.add(pillsRow);
 
@@ -150,7 +157,7 @@ export class AppsPage {
 
     _resizeList() {
         if (!this.page.get_mapped()) return;
-        const height = Math.max(180, this.page.get_height() - this._controls.get_height() - 72);
+        const height = Math.max(180, this.page.get_height() - this._controls.get_height() - 112);
         if (height === this._listHeight) return;
         this._listHeight = height;
         this._scrolled.set_max_content_height(-1);
@@ -160,10 +167,16 @@ export class AppsPage {
     }
 
     _setupRow(listItem) {
-        const row = new Gtk.Box({spacing: 12, margin_top: 4, margin_bottom: 4});
+        const row = new Gtk.Box({
+            spacing: 14,
+            margin_top: 6,
+            margin_bottom: 6,
+            margin_start: 12,
+            margin_end: 10,
+        });
         const iconWell = new Gtk.Box({
-            width_request: 48,
-            height_request: 48,
+            width_request: 44,
+            height_request: 44,
             halign: Gtk.Align.CENTER,
             valign: Gtk.Align.CENTER,
             css_classes: ['normalizer-app-icon-well'],
@@ -173,7 +186,7 @@ export class AppsPage {
             halign: Gtk.Align.CENTER,
             valign: Gtk.Align.CENTER,
         });
-        picture.set_size_request(40, 40);
+        picture.set_size_request(36, 36);
         iconWell.append(picture);
         const textBox = new Gtk.Box({
             orientation: Gtk.Orientation.VERTICAL,
@@ -282,8 +295,8 @@ export class AppsPage {
         const total = this._groups.length;
         this._controls.set_description(
             visible.length === total
-                ? t('共 {total} 组候选（已排除的入口在“已排除”胶囊下）', {total})
-                : t('共 {total} 组 · 当前显示 {visible} 组', {total, visible: visible.length}));
+                ? t('共 {total} 个应用', {total})
+                : t('显示 {visible} / {total} 个应用', {visible: visible.length, total}));
     }
 
     _subtitleFor(g) {

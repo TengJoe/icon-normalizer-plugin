@@ -9,6 +9,7 @@ import {MaintenancePage} from './maintenancePage.js';
 export function buildPreferences(window, {controlPath, settings}) {
     initLanguage(settings, GLib.get_language_names());
     window.set_size_request(getLanguage() === 'en' ? 420 : 380, 420);
+    if (typeof window.set_search_enabled === 'function') window.set_search_enabled(false);
     ensureCss(import.meta.url, '../preferences.css');
     window.set_title(t('图标统一'));
     const rules = new RulesPage(controlPath, window);

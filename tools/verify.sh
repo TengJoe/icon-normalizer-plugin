@@ -39,7 +39,29 @@ echo "Icon Normalizer — quality gates"
 echo
 
 run Q1  "mypy strict"        python3 -m mypy
-run Q2  "backend tests"      bash -c "cd backend && python3 -m unittest discover -s ../tests/backend -t ../tests/backend -q"
+check_backend_tests() {
+    (cd backend && python3 -m unittest discover -s ../tests/backend -t ../tests/backend -q) || return 1
+    (
+        cd backend-rs || exit 1
+        cargo test --quiet || exit 1
+        if cargo clippy --version >/dev/null 2>&1; then
+            cargo clippy --all-targets --quiet -- -D warnings || exit 1
+        fi
+        local rust_bin="$PWD/target/release/icon-normalizer-backend"
+        if [ ! -x "$rust_bin" ]; then
+            cargo build --quiet --bin icon-normalizer-backend || exit 1
+            rust_bin="$PWD/target/debug/icon-normalizer-backend"
+        fi
+        cd "$ROOT/tests/backend" || exit 1
+        ICON_NORMALIZER_TEST_CLI="$rust_bin" python3 -m unittest \
+            test_activation_reporting test_control_e2e test_excluded_reason \
+            test_orphan_cleanup test_plate_rounded test_profiles test_reliability \
+            test_renderer_owner test_rule_rebind test_rule_staleness test_safe_skip \
+            test_skip_keep_desktop test_stale_override test_status_rules_health \
+            test_theme_follow test_usage_regressions -q
+    )
+}
+run Q2  "backend tests"      check_backend_tests
 run Q3  "frontend syntax"    node tests/frontend/syntax-check.mjs
 run Q4  "frontend logic"     bash -c "npm run lint --silent && npm run test:logic --silent"
 run Q5  "installation tests" python3 -m unittest discover -s tests/installation -p "test_*.py" -q
@@ -72,6 +94,29 @@ if [ -d "$HOME/.local/libexec/icon-normalizer/icon_normalizer" ]; then
                 rc=1
             fi
         done < <(cd backend/icon_normalizer && find . -name '*.py' | sed 's|^\./||' | sort)
+        if [ -f "backend-rs/Cargo.toml" ]; then
+            local rel_bin="backend-rs/target/release/icon-normalizer-backend"
+            local inst_bin="$HOME/.local/libexec/icon-normalizer/control"
+            if [ ! -x "$rel_bin" ]; then
+                echo "drift: missing release Rust binary at $rel_bin"
+                rc=1
+            elif [ ! -x "$inst_bin" ]; then
+                echo "drift: missing installed Rust control binary at $inst_bin"
+                rc=1
+            else
+                local stale_src
+                stale_src=$(find backend-rs/src backend-rs/Cargo.toml backend-rs/Cargo.lock \
+                    -type f -newer "$rel_bin" 2>/dev/null | head -1)
+                if [ -n "$stale_src" ]; then
+                    echo "drift: $stale_src is newer than $rel_bin (rebuild release binary)"
+                    rc=1
+                fi
+                if ! cmp -s "$rel_bin" "$inst_bin"; then
+                    echo "drift: $rel_bin differs from installed control"
+                    rc=1
+                fi
+            fi
+        fi
         return $rc
     }
     run Q14 "installed tree matches repo" check_drift
@@ -135,7 +180,7 @@ check_version_bump_discipline() {
     [ -z "$prev_ver" ] && return 0
     [ "$prev_ver" = "$now_ver" ] && return 0          # no bump at all: fine
     [ "${prev_ver%.*}" != "${now_ver%.*}" ] && return 0  # minor/major: deliberate release
-    touched=$(git diff --name-only HEAD~1..HEAD -- extension backend \
+    touched=$(git diff --name-only HEAD~1..HEAD -- extension backend backend-rs \
         | grep -vE '^(extension/metadata\.json|backend/icon_normalizer/version\.py)$' \
         | wc -l)
     if [ "$touched" -eq 0 ]; then
@@ -217,8 +262,8 @@ check_release_invariants() {
     done
     ver=$(python3 -c "import json;print(json.load(open('extension/metadata.json'))['version-name'])")
     if git rev-parse -q --verify "refs/tags/v$ver" >/dev/null 2>&1; then
-        if ! git diff --quiet "v$ver" -- extension backend 2>/dev/null; then
-            echo "shipped code changed after v$ver; bump the version or move the change out of extension/ backend/"
+        if ! git diff --quiet "v$ver" -- extension backend backend-rs 2>/dev/null; then
+            echo "shipped code changed after v$ver; bump the version or move the change out of extension/ backend/ backend-rs/"
             rc=1
         fi
     fi

@@ -17,20 +17,27 @@ export class About {
         const [, contents] = directory.get_child('metadata.json').load_contents(null);
         const metadata = JSON.parse(new TextDecoder().decode(contents));
         this.group.add(this._valueRow(t('扩展版本'), String(metadata['version-name'])));
-        this.group.add(this._linkRow(t('项目主页'), t('查看源码与使用说明。'), PROJECT_URL));
-        this.group.add(this._linkRow(t('问题反馈'), t('报告问题或提出建议。'), ISSUE_URL));
+        this.group.add(this._linkRow(t('项目主页'), PROJECT_URL));
+        this.group.add(this._linkRow(t('问题反馈'), ISSUE_URL));
         this.group.add(this._valueRow(t('许可证'), LICENSE));
     }
 
     _valueRow(title, value) {
-        const row = new Adw.ActionRow({title, subtitle: value});
-        row._normalizerDataProperties = ['subtitle'];
+        const row = new Adw.ActionRow({title});
+        const label = new Gtk.Label({
+            label: value,
+            valign: Gtk.Align.CENTER,
+            ellipsize: 3,
+            css_classes: ['dimmed'],
+        });
+        label._normalizerUserText = true;
+        row.add_suffix(label);
         return row;
     }
 
-    _linkRow(title, subtitle, uri) {
-        const row = new Adw.ActionRow({title, subtitle, activatable: true});
-        row.add_suffix(new Gtk.Image({icon_name: 'external-link-symbolic'}));
+    _linkRow(title, uri) {
+        const row = new Adw.ActionRow({title, activatable: true});
+        row.add_suffix(new Gtk.Image({icon_name: 'external-link-symbolic', css_classes: ['dimmed']}));
         row.connect('activated', () => this._openUri(uri));
         return row;
     }

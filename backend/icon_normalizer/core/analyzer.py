@@ -273,9 +273,9 @@ def optical_target(metrics: IconMetrics, cls: str, target: float) -> float:
     fill_val = metrics.hull_fill if metrics.hull_fill is not None else getattr(metrics, "fill", None)
     if fill_val is None or fill_val <= 0:
         return target
-    raw = target * math.sqrt(SQUIRCLE_FILL_REF / max(fill_val, OPTICAL_FILL_MIN))
-    lo = max(0.50, target * 0.94)
-    hi = min(max(target, 0.94), target * 1.10)
+    raw = target * math.pow(SQUIRCLE_FILL_REF / max(fill_val, OPTICAL_FILL_MIN), 0.28)
+    lo = max(0.50, target * 0.985)
+    hi = min(max(target, 0.90), target * 1.045)
     return min(max(raw, lo), hi)
 
 

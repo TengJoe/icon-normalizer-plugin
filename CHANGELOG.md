@@ -2,9 +2,19 @@
 
 v1.1.1 是首个公开 GitHub Release；此前版本为开发历史。下载、安装与验证范围见 [v1.1.1 发布说明](docs/RELEASE-1.1.1.md)。
 
-## 1.3.11 — 内存压缩与性能优化（2026-12-01）
+## 1.3.11 — 原生 Rust 后端、光学面积平衡与界面/性能全面优化（2026-12-02）
 
-发布说明见 [v1.3.11 说明](docs/RELEASE-1.3.11.md)，分批实测数据见 [性能优化分批记录](docs/PERF-2026-12-01.md)。
+发布说明见 [v1.3.11 说明](docs/RELEASE-1.3.11.md)，实测对比见 [Rust 后端基准报告](docs/PERF-RUST-2026-12-01.md) 与 [Python 性能优化分批记录](docs/PERF-2026-12-01.md)。
+
+- **原生 Rust 后端（`backend-rs/`，`3.1.23`）**：
+  - 完整实现纯 Rust 控制与渲染后端（约 `5.8 MB` LTO+strip 二进制），内置 XDG 图标查找、`resvg`（按需懒加载 `fontdb`）、`fast_image_resize` 与 `rayon` 9 档并发渲染、`flock` 锁序、崩溃事务恢复与 `fast-stamp.json` 快路径；与 Python 88 组现网图标冷扫描逐字段 0 差异对拍。
+  - `backendClient.js`、`icon-normalizer.service` 与 `tools/install.py` 优先使用原生二进制 `~/.local/libexec/icon-normalizer/control`，无 `cargo` 环境自动兼容回退 `control.py`；`scan` / `preview` / `apply` / `doctor` Wall 提速 **3.7×–9.2×**、峰值 RSS 降低 **55%–76%**，`systemd` 空跑实测 **17 ms / 3.0 MB**。
+  - `tools/verify.sh` 将 Rust `cargo test`（36 项）、`cargo clippy --all-targets -- -D warnings`、16 组 Rust 黑盒 CLI 契约回归纳入 `Q2`，并将原生 `control` 二进制新鲜度与字节一致性纳入 `Q14`。
+- **光学面积平衡与 83% 统一默认参数（`CORE_VERSION = 5`）**：
+  - 引入基于凸包填充度的光学面积补偿（`pow(ref / fill, 0.28)` 锚定超椭圆 `~92.7%`），在方形、超椭圆与圆形间保持视觉重量一致；预设统一为标准 `83% / ±2% / 70%`（紧凑 `78% / 68%`、饱满 `88% / 72%`），修复 `plate-rounded` 渲染管线。
+- **Libadwaita 设置页与顶栏视觉/双语打磨**：
+  - 重排 `preferences.css`、`stylesheet.css` 与三大设置页及预览弹窗的间距、胶囊筛选与窄宽窗口适配，补齐中英文双语译文与详情标签。
+- **Python 兼容后端与前端三批性能优化**：
 
 - **Batch 1（后端渲染与事务/状态快赢）**：
   - `renderer.py` / `analyzer.py`：`superellipse_mask` 与椭圆 IoU 改为 1D 轴向广播并缓存遮罩，`make_plate` 亮度计算移出尺寸循环（`glyph` 9 档渲染 `291.5 → 32.1 ms`，`plate-rounded` 1024 px 峰值 RSS `600.6 → 149.6 MB`）。

@@ -251,9 +251,9 @@ export function opticalTarget(metrics, cls, target) {
     if (cls === 'glyph' || cls === 'plate-rounded') return target;
     const fillVal = Number.isFinite(metrics.hull_fill) ? metrics.hull_fill : metrics.fill;
     if (!Number.isFinite(fillVal) || fillVal <= 0) return target;
-    const raw = target * Math.sqrt(SQUIRCLE_FILL_REF / Math.max(fillVal, OPTICAL_FILL_MIN));
-    const lo = Math.max(0.50, target * 0.94);
-    const hi = Math.min(Math.max(target, 0.94), target * 1.10);
+    const raw = target * Math.pow(SQUIRCLE_FILL_REF / Math.max(fillVal, OPTICAL_FILL_MIN), 0.28);
+    const lo = Math.max(0.50, target * 0.985);
+    const hi = Math.min(Math.max(target, 0.90), target * 1.045);
     return Math.min(Math.max(raw, lo), hi);
 }
 

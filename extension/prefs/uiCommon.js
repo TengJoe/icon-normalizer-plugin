@@ -33,8 +33,12 @@ export function configurePage(page) {
     // widget without replacing the page's native accessibility/navigation.
     const visit = widget => {
         if (widget instanceof Adw.Clamp) {
-            widget.set_maximum_size(960);
-            widget.set_tightening_threshold(760);
+            widget.set_maximum_size(660);
+            widget.set_tightening_threshold(520);
+            widget.set_margin_start(6);
+            widget.set_margin_end(6);
+            widget.set_margin_top(10);
+            widget.set_margin_bottom(14);
         }
         for (let child = widget.get_first_child(); child; child = child.get_next_sibling())
             visit(child);
@@ -43,9 +47,11 @@ export function configurePage(page) {
     return page;
 }
 
-export function actionButton(label, callback, {primary = false, destructive = false} = {}) {
-    const button = new Gtk.Button({label, hexpand: true, valign: Gtk.Align.CENTER,
-        css_classes: ['normalizer-action', ...(primary ? ['suggested-action'] : []),
+export function actionButton(label, callback, {primary = false, destructive = false, subtle = false} = {}) {
+    const button = new Gtk.Button({label, hexpand: !subtle, valign: Gtk.Align.CENTER,
+        css_classes: [subtle ? 'normalizer-action-subtle' : 'normalizer-action',
+            ...(subtle ? ['flat'] : []),
+            ...(primary ? ['suggested-action'] : []),
             ...(destructive ? ['destructive-action'] : [])]});
     button.connect('clicked', callback);
     return button;
@@ -81,11 +87,11 @@ export function adaptiveBox(children, {spacing = 8, below = 560, homogeneous = t
 
 export function actionGroup(title, buttons, description = '', owner) {
     const group = new Adw.PreferencesGroup({title, description});
-    const layout = adaptiveBox(buttons, owner);
+    const layout = adaptiveBox(buttons, {spacing: 10, ...owner});
     layout.widget.set_margin_top(12);
     layout.widget.set_margin_bottom(12);
-    layout.widget.set_margin_start(12);
-    layout.widget.set_margin_end(12);
+    layout.widget.set_margin_start(14);
+    layout.widget.set_margin_end(14);
     group.add(new Adw.PreferencesRow({child: layout.widget,
         activatable: false, selectable: false}));
     return {group, ...layout};
@@ -153,11 +159,12 @@ export function observeWindowSize(window, callback, extraSize = () => '') {
     winIds.push(window.connect('realize', attachSurface));
     winIds.push(window.connect('map', attachSurface));
     if (window.get_realized()) attachSurface();
-    const idleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+    let activeIdle = 0;
+    activeIdle = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+        activeIdle = 0;
         check();
         return GLib.SOURCE_REMOVE;
     });
-    let activeIdle = idleId;
     return () => {
         if (activeIdle) { GLib.source_remove(activeIdle); activeIdle = 0; }
         for (const id of winIds) window.disconnect(id);
@@ -196,10 +203,13 @@ export function bindSwitch(row, onChange) {
  * Returns {widget, setSelection}.
  */
 export function makePills(options, initialId, onSelect) {
-    const box = new Gtk.FlowBox({selection_mode: Gtk.SelectionMode.NONE,
-        column_spacing: 6, row_spacing: 6, min_children_per_line: 1,
-        max_children_per_line: options.length, homogeneous: true,
-        css_classes: ['normalizer-filters']});
+    const useWrap = typeof Adw.WrapBox === 'function';
+    const box = useWrap
+        ? new Adw.WrapBox({child_spacing: 6, line_spacing: 6, css_classes: ['normalizer-filters']})
+        : new Gtk.FlowBox({selection_mode: Gtk.SelectionMode.NONE,
+            column_spacing: 6, row_spacing: 6, min_children_per_line: 1,
+            max_children_per_line: options.length, homogeneous: false,
+            css_classes: ['normalizer-filters']});
     const buttons = new Map();
     let selection = initialId;
     let syncing = false;
@@ -232,7 +242,8 @@ export function makePills(options, initialId, onSelect) {
             setSelection(option.id);
         });
         buttons.set(option.id, button);
-        box.insert(button, -1);
+        if (useWrap) box.append(button);
+        else box.insert(button, -1);
     }
     setSelection(initialId, false);
     return {widget: box, setSelection, buttons};

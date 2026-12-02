@@ -22,7 +22,7 @@
 set -euo pipefail
 
 REPO="TengJoe/icon-normalizer-plugin"
-FALLBACK_VERSION="1.2.0"
+FALLBACK_VERSION="1.3.11"
 API="https://api.github.com/repos/${REPO}/releases/latest"
 DL="https://github.com/${REPO}/releases/download"
 
@@ -55,8 +55,13 @@ esac
 missing=()
 command -v python3 >/dev/null 2>&1 || missing+=("python3")
 
-if command -v python3 >/dev/null 2>&1; then
-    python3 - <<'PY' || missing+=("python3-pil / python3-numpy / python3-gi / gir1.2-gtk-3.0")
+has_rust_toolchain=0
+if command -v cargo >/dev/null 2>&1; then
+    has_rust_toolchain=1
+fi
+
+if [ "$has_rust_toolchain" -eq 0 ] && command -v python3 >/dev/null 2>&1; then
+    python3 - <<'PY' || missing+=("cargo (Rust backend) OR python3-pil / python3-numpy / python3-gi / gir1.2-gtk-3.0")
 import importlib, sys
 for mod in ("PIL", "numpy"):
     try:
@@ -73,13 +78,14 @@ PY
 fi
 
 command -v gtk-update-icon-cache >/dev/null 2>&1 || missing+=("gtk-update-icon-cache (libgtk-3-bin)")
+command -v glib-compile-schemas >/dev/null 2>&1 || missing+=("glib-compile-schemas (libglib2.0-dev-bin)")
 command -v systemctl >/dev/null 2>&1 || missing+=("systemd")
 
 if [ "${#missing[@]}" -gt 0 ]; then
     printf "\n  Missing prerequisites:\n"
     for item in "${missing[@]}"; do printf "    - %s\n" "$item"; done
-    printf "\n  On Debian/Ubuntu:\n"
-    printf "    sudo apt install python3-pil python3-numpy python3-gi gir1.2-gtk-3.0 libgtk-3-bin\n\n"
+    printf "\n  On Debian/Ubuntu (Python fallback) or install Rust via rustup:\n"
+    printf "    sudo apt install python3-pil python3-numpy python3-gi gir1.2-gtk-3.0 libgtk-3-bin libglib2.0-dev-bin\n\n"
     exit 1
 fi
 info "prerequisites: ok"

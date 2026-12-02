@@ -107,7 +107,8 @@ test('opticalTarget boosts circle diameter over square at the same target', () =
     const r = 32;
     const circ = analyze(pixbufFromAlpha(64, 64, (x, y) =>
         (((x + 0.5 - r) / r) ** 2 + ((y + 0.5 - r) / r) ** 2) <= 1 ? 255 : 0));
-    assertTrue(opticalTarget(circ, 'plate-circle', 0.83) > 0.88, 'circle gets higher target');
+    const circOpt = opticalTarget(circ, 'plate-circle', 0.83);
+    assertTrue(circOpt > 0.855 && circOpt < 0.875, 'circle gets gentle optical boost');
     assertTrue(opticalTarget(sq, 'plate-rect', 0.83) < 0.83, 'square gets lower target');
     assertClose(opticalTarget(sq, 'plate-rounded', 0.83), 0.83, 1e-12, 'plate-rounded keeps target');
     const roundedPlan = plan(analyze(pixbufFromAlpha(64, 64, (x, y) =>

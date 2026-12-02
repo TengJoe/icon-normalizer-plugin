@@ -66,8 +66,17 @@ def build_tarball(target: Path, ver: str) -> None:
     import gzip
     import tarfile
 
+    def _is_excluded_cache(parts: tuple[str, ...]) -> bool:
+        return (
+            "__pycache__" in parts
+            or ".mypy_cache" in parts
+            or ".pytest_cache" in parts
+            or any(parts[i:i + 2] == ("backend-rs", "target") for i in range(len(parts) - 1))
+        )
+
     def public_member(item: tarfile.TarInfo) -> tarfile.TarInfo | None:
-        if "__pycache__" in Path(item.name).parts or item.name.endswith(".pyc"):
+        parts = Path(item.name).parts
+        if _is_excluded_cache(parts) or item.name.endswith(".pyc"):
             return None
         # Local account names and numeric IDs are irrelevant to installation.
         # Do not disclose them through tar headers or extended PAX metadata.
@@ -87,6 +96,10 @@ def build_tarball(target: Path, ver: str) -> None:
         tar.add(path, arcname=arcname, recursive=False, filter=public_member)
         if path.is_dir():
             for child in sorted(path.iterdir()):
+                if child.name in ("__pycache__", ".mypy_cache", ".pytest_cache"):
+                    continue
+                if child.name == "target" and path.name == "backend-rs":
+                    continue
                 add_tree(tar, child, f"{arcname}/{child.name}")
 
     with open(target, "wb") as raw:

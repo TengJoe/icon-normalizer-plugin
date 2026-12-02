@@ -18,12 +18,15 @@ export class NamedProfiles {
         this._profiles = [];
         this._draftAvailable = false;
         this.group = new Adw.PreferencesGroup({title: t('自定义方案'),
-            description: t('保存多套视觉参数。方案不绑定图标主题，选择后保存生效。')});
+            description: t('保存多套参数，随时切换。')});
         this._saveButton = actionButton(t('保存为自定义方案…'), () => this.openDialog());
         this._saveButton.set_sensitive(false);
         this._saveRow = new Adw.PreferencesRow({child: this._saveButton,
             activatable: false, selectable: false});
-        for (const side of ['top', 'bottom', 'start', 'end']) this._saveButton[`set_margin_${side}`](12);
+        this._saveButton.set_margin_top(10);
+        this._saveButton.set_margin_bottom(10);
+        this._saveButton.set_margin_start(14);
+        this._saveButton.set_margin_end(14);
         this._notice = noticeRow();
         this.group.add(this._saveRow);
         this.group.add(this._notice.row);
@@ -79,7 +82,7 @@ export class NamedProfiles {
         this.group.remove(this._notice.row);
         if (!this._profiles.length) {
             const row = new Adw.ActionRow({title: t('暂无自定义方案'),
-                subtitle: t('调整上方参数后，可保存为自己的方案。')});
+                subtitle: t('调整上方参数后可保存为自定义方案。')});
             this._rows.push(row); this.group.add(row);
         }
         for (const profile of this._profiles) {
@@ -90,8 +93,7 @@ export class NamedProfiles {
                     target: Math.round(p.target * 100), deadband: Math.round(p.deadband * 100),
                     inner: Math.round(p.inner * 100)})});
             row._normalizerDataProperties = ['title'];
-            const use = actionButton(t('使用方案'), () => this._onUse(profile));
-            use.set_hexpand(false);
+            const use = actionButton(t('选用'), () => this._onUse(profile), {subtle: true});
             const edit = new Gtk.Button({icon_name: 'document-edit-symbolic',
                 tooltip_text: t('重命名方案'), valign: Gtk.Align.CENTER, css_classes: ['flat']});
             edit.connect('clicked', () => this.openDialog(profile));

@@ -158,6 +158,12 @@ class Sandbox:
         return Engine(config)
 
     # ---------- CLI ----------
+    def cli_cmd(self, flag: str = "--json") -> list[str]:
+        override = os.environ.get("ICON_NORMALIZER_TEST_CLI")
+        if override:
+            return [override, flag]
+        return [sys.executable, "-m", "icon_normalizer", flag]
+
     def call_cli(
         self, operation: str, arguments: dict[str, Any] | None = None, request_id: str = "test"
     ) -> tuple[int, dict[str, Any]]:
@@ -168,7 +174,7 @@ class Sandbox:
             "arguments": arguments or {},
         }
         proc = subprocess.run(
-            [sys.executable, "-m", "icon_normalizer", "--json"],
+            self.cli_cmd("--json"),
             input=json.dumps(request).encode(),
             capture_output=True,
             env=self.env(),

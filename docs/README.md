@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | [README](../README.md) | 安装、使用、自定义方案、主题跟随与恢复 | 简体中文 |
 | [English README](../README.en.md) | Installation, usage, profiles, theme following, and recovery | English |
-| [v1.3.11 发布说明 / Latest release notes](RELEASE-1.3.11.md) | 当前版本：性能优化与内存压缩 / Current: memory & performance optimization | 中文 / English |
+| [v1.3.11 发布说明 / Latest release notes](RELEASE-1.3.11.md) | 当前版本：原生 Rust 后端、光学面积平衡与性能/UI 优化 / Current: native Rust backend, optical balancing & UI/perf polish | 中文 / English |
 | [v1.3.10 发布说明](RELEASE-1.3.10.md) | 已排除图标显示排除原因 / Excluded groups explain why | 中文 / English |
 | [v1.3.9 发布说明](RELEASE-1.3.9.md) | 设置界面重构与视觉打磨 / Libadwaita UI layout & preview polish | 中文 / English |
 | [v1.3.8 发布说明](RELEASE-1.3.8.md) | Python 3.1.21 后台与规则/性能修复 / Python 3.1.21 worker, rules UI/lookup fixes, and runtime optimizations | 中文 / English |
@@ -39,6 +39,8 @@
 | [贡献指南 / Contributing](../CONTRIBUTING.md) | 问题反馈、开发检查与写作规范 / Issue reports, checks, and writing conventions | 中文 / English |
 | [架构 / Architecture](../ARCHITECTURE.md) | 模块边界、进程隔离、事务与数据流 | 简体中文 |
 | [协议 / Protocol](../PROTOCOL.md) | 协议 v1、14 项操作、错误码与并发规则 | 简体中文 |
+| [Rust 后端基准报告 / Rust backend benchmark](PERF-RUST-2026-12-01.md) | Rust 与 Python 后端端到端 A/B 性能与一致性实测 | 简体中文 |
+| [性能优化分批记录 / Python perf optimization](PERF-2026-12-01.md) | Python 后端与设置界面三批性能优化实测记录 | 简体中文 |
 | [验收清单 / Release checklist](CHECKLIST.md) | 自动检查、手动验收与恢复步骤 | 简体中文 |
 | [规则可靠性计划 / Rule reliability plan](PLAN-2026-11-06-icon-rules.md) | FIX-1…6 与 OPT-1…5 的问题、方案与验收 | 简体中文 |
 | [产出质量审计 / Output quality audit](AUDIT-2026-11-06.md) | 625 个产出 PNG 的占比、居中度与圆角审计 | 简体中文 |

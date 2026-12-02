@@ -95,7 +95,9 @@ class TestPlanDeadband(unittest.TestCase):
     def test_optical_weight_balances_circle_vs_square(self) -> None:
         rect = analyze(rounded_rect(200))
         circ = analyze(circle(200))
-        self.assertGreater(optical_target(circ, "plate-circle", 0.83), 0.88)
+        circ_opt = optical_target(circ, "plate-circle", 0.83)
+        self.assertGreater(circ_opt, 0.855)
+        self.assertLess(circ_opt, 0.875)
         self.assertLess(optical_target(rect, "plate-rect", 0.83), 0.83)
         self.assertAlmostEqual(optical_target(rect, "plate-rounded", 0.83), 0.83)
         sq = plan(analyze(rounded_rect(212)), "plate-rounded")

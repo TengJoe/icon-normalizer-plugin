@@ -68,24 +68,34 @@ def unit_states() -> dict[str, dict[str, bool | None]]:
     return states
 
 
+def _has_rust_backend() -> bool:
+    """Return True when the native Rust backend is built or buildable."""
+    rs_dir = PROJECT_ROOT / "backend-rs"
+    bin_path = rs_dir / "target" / "release" / "icon-normalizer-backend"
+    if bin_path.is_file():
+        return True
+    return (rs_dir / "Cargo.toml").is_file() and shutil.which("cargo") is not None
+
+
 def precheck() -> list[str]:
     """Return the list of missing runtime dependencies."""
     missing: list[str] = []
-    try:
-        import PIL  # noqa: F401
-    except Exception:
-        missing.append("python3-pil")
-    try:
-        import numpy  # noqa: F401
-    except Exception:
-        missing.append("python3-numpy")
-    try:
-        import gi
+    if not _has_rust_backend():
+        try:
+            import PIL  # noqa: F401
+        except Exception:
+            missing.append("python3-pil")
+        try:
+            import numpy  # noqa: F401
+        except Exception:
+            missing.append("python3-numpy")
+        try:
+            import gi
 
-        gi.require_version("Gtk", "3.0")
-        from gi.repository import Gtk  # noqa: F401
-    except Exception:
-        missing.append("gir1.2-gtk-3.0 / python3-gi")
+            gi.require_version("Gtk", "3.0")
+            from gi.repository import Gtk  # noqa: F401
+        except Exception:
+            missing.append("gir1.2-gtk-3.0 / python3-gi")
     if shutil.which("gtk-update-icon-cache") is None:
         missing.append("gtk-update-icon-cache")
     if shutil.which("systemctl") is None:
@@ -289,12 +299,38 @@ def migrate_overrides(layout: Any) -> None:
         _write_json(target, {**old, "icons": migrated})
 
 
-def stage_and_validate(staging: Path) -> None:
-    """Copy the backend into staging and byte-compile every module.
+def _ensure_rust_binary() -> Path | None:
+    """Build or reuse the native Rust release binary when backend-rs is present."""
+    rs_dir = PROJECT_ROOT / "backend-rs"
+    if not rs_dir.is_dir():
+        return None
+    bin_path = rs_dir / "target" / "release" / "icon-normalizer-backend"
+    sources = [rs_dir / "Cargo.toml", rs_dir / "Cargo.lock", *(rs_dir / "src").rglob("*.rs")]
+    newest_src = max((p.stat().st_mtime for p in sources if p.exists()), default=0.0)
+    if not bin_path.is_file() or bin_path.stat().st_mtime < newest_src:
+        cargo = shutil.which("cargo")
+        if cargo is None:
+            return bin_path if bin_path.is_file() else None
+        proc = subprocess.run(
+            [cargo, "build", "--release", "--manifest-path", str(rs_dir / "Cargo.toml")],
+            capture_output=True, text=True, check=False,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(f"Rust backend build failed:\n{proc.stderr[-1500:]}")
+    return bin_path if bin_path.is_file() else None
 
-    Nothing outside staging is touched until every file compiles.
-    """
+
+def stage_and_validate(staging: Path) -> None:
+    """Stage the Rust binary + Python compatibility tree and validate both."""
     staging.mkdir(parents=True)
+    rust_bin = _ensure_rust_binary()
+    if rust_bin is not None:
+        dest_bin = staging / "control"
+        shutil.copy2(rust_bin, dest_bin)
+        os.chmod(dest_bin, 0o755)
+        probe = subprocess.run([str(dest_bin), "--help"], capture_output=True, text=True, check=False)
+        if probe.returncode != 0:
+            raise RuntimeError(f"staged Rust control binary failed --help:\n{probe.stderr}")
     shutil.copy2(PROJECT_ROOT / "backend" / "control.py", staging / "control.py")
     shutil.copy2(PROJECT_ROOT / "backend" / "overrides.json", staging / "overrides.json")
     shutil.copytree(
@@ -313,10 +349,19 @@ def stage_and_validate(staging: Path) -> None:
 def install_units(layout: Any) -> None:
     layout.units.mkdir(parents=True, exist_ok=True)
     control_path = str(layout.control_path)
+    control_exec = (
+        str(layout.control_bin_path)
+        if layout.control_bin_path.exists()
+        else f"/usr/bin/python3 {control_path}"
+    )
     for unit in UNITS:
         _safe(layout.units / unit)
         text = (PROJECT_ROOT / "packaging" / "systemd" / unit).read_text()
-        rendered = text.replace("@HOME@", str(home())).replace("@CONTROL@", control_path)
+        rendered = (
+            text.replace("@HOME@", str(home()))
+            .replace("@CONTROL_EXEC@", control_exec)
+            .replace("@CONTROL@", control_path)
+        )
         (layout.units / unit).write_text(rendered)
 
 
@@ -361,9 +406,14 @@ def status_probe(layout: Any) -> tuple[bool, str]:
         "api_version": 1, "request_id": "installer",
         "operation": "status", "arguments": {},
     })
+    argv = (
+        [str(layout.control_bin_path), "--json"]
+        if layout.control_bin_path.exists()
+        else [sys.executable, str(layout.control_path), "--json"]
+    )
     try:
         proc = subprocess.run(
-            [sys.executable, str(layout.control_path), "--json"],
+            argv,
             input=request.encode(), capture_output=True, timeout=30, check=False,
         )
     except Exception as exc:
@@ -545,7 +595,12 @@ def _revert_confirmed(layout: Any, lock_fd: int) -> None:
     env = dict(os.environ, ICON_NORMALIZER_LOCK_FD=str(lock_fd),
                ICON_NORMALIZER_STATE=str(layout.state), ICON_NORMALIZER_THEME=str(layout.theme),
                ICON_NORMALIZER_USER_APPS=str(layout.user_apps))
-    proc = subprocess.run([sys.executable, str(layout.control_path), "--json"],
+    argv = (
+        [str(layout.control_bin_path), "--json"]
+        if layout.control_bin_path.exists()
+        else [sys.executable, str(layout.control_path), "--json"]
+    )
+    proc = subprocess.run(argv,
                           input=json.dumps(request).encode(), capture_output=True,
                           timeout=140, check=False, env=env, pass_fds=(lock_fd,))
     try:
@@ -578,7 +633,7 @@ def uninstall(keep_backend: bool) -> int:
                 if not wait_service_idle():
                     raise RuntimeError("Worker did not become idle; uninstall aborted")
                 with locked(layout.state / "sync.lock", timeout=30) as fd:
-                    if layout.control_path.exists():
+                    if layout.control_bin_path.exists() or layout.control_path.exists():
                         _revert_confirmed(layout, fd)
                     elif (layout.state / "manifest.json").exists() or (layout.state / "baseline.json").exists():
                         raise RuntimeError("Managed state exists but the recovery backend is missing")

@@ -1,10 +1,10 @@
 # 接手说明 / Handover
 
-更新时间：2026-12-01 · 扩展 **1.3.11** / 后台 **3.1.23** / 渲染核心 **4**
+更新时间：2026-12-02 · 扩展 **1.3.11** / 后台 **3.1.23** / 渲染核心 **5**
 
 ## 这是什么
 
-GNOME Shell 51 扩展 + 用户级 Python 后端：把 Dock / 应用网格里的图标统一到同一视觉占比（默认 83% ± 2%，内层 70%），按需补底板，生成 16–512 px 九档图标到专属主题 `DockNormalized`。
+GNOME Shell 51 扩展 + 用户级原生 Rust 后端（自动兼容回退 Python）：把 Dock / 应用网格里的图标按凸包光学面积统一到协调视觉占比（默认 83% ± 2%，内层 70%），按需补底板，生成 16–512 px 九档图标到专属主题 `DockNormalized`。
 
 ## 一分钟上手
 
@@ -19,7 +19,7 @@ bash tools/verify.sh
 bash tools/verify.sh --quick
 ```
 
-脚本会打印每道门的结果并统计，任一失败即返回非零。2026-11-17 实测：完整模式 **21/21 通过**、`--quick` **19/19 通过**；在**全新克隆**里执行 `npm ci --ignore-scripts && bash tools/verify.sh --quick` 同样全绿（仓库自包含，无遗漏文件）。
+脚本会打印每道门的结果并统计，任一失败即返回非零。2026-12-02 实测：完整模式 **21/21 通过**、`--quick` **19/19 通过**；在**全新克隆**里执行 `npm ci --ignore-scripts && bash tools/verify.sh --quick` 同样全绿（仓库自包含，无遗漏文件）。
 
 > **改完代码记得重新安装**：Q14 会检查已安装树与仓库是否一致 —— 源码改了但没跑 `tools/install.py` 时，桌面仍在运行旧代码，而版本号可能完全相同。
 
@@ -29,12 +29,13 @@ bash tools/verify.sh --quick
 
 | 目录 | 内容 |
 | --- | --- |
-| `backend/icon_normalizer/core/` | 分析、分类、渲染、引擎（事务与清单） |
-| `backend/icon_normalizer/control.py` | 协议操作实现（`status`/`scan`/`apply`/`rules.set`/`doctor`…） |
+| `backend-rs/src/` | 原生 Rust 控制与渲染后端（`control`、XDG 解析、`resvg`/`rayon` 渲染、事务与契约） |
+| `backend/icon_normalizer/core/` | Python 参考/兼容后端：分析、分类、渲染、引擎（事务与清单） |
+| `backend/icon_normalizer/control.py` | Python 协议操作实现（`status`/`scan`/`apply`/`rules.set`/`doctor`…） |
 | `extension/prefs/` | 设置界面：规则页、应用页、维护页、预览弹窗 |
 | `extension/shell/indicator.js` | 顶栏指示器（含规则失效通知） |
 | `extension/shared/stateModel.js` | 纯函数状态模型（筛选、徽标、摘要） |
-| `tests/backend/` | 后端 253 项（含 `harness.py` 沙箱） |
+| `tests/backend/` | 后端 272 项 Python 单测 + 36 项 Rust 单测 + 16 组 Rust 黑盒 CLI 契约回归（含 `harness.py` 沙箱） |
 | `tests/frontend/` | 前端 5 组套件（VM 加载真实生产代码） |
 | `docs/` | 计划、ADR、审计、手册、每版 RELEASE、发布契约 |
 

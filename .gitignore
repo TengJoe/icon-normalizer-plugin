@@ -1,5 +1,6 @@
 # Local builds and interpreter/tool caches
 /dist/
+backend-rs/target/
 __pycache__/
 *.py[cod]
 .mypy_cache/

@@ -1,12 +1,16 @@
 # 发布验收清单
 
-## 1.3.11 / 3.1.23 性能优化与内存压缩分批验收（2026-12-01）
+## 1.3.11 / 3.1.23 原生 Rust 后端、光学平衡与性能/UI 验收（2026-12-02）
 
-当前组件版本为 **1.3.11 / 3.1.23**（渲染核心 3）；分批记录见 [性能优化分批记录](PERF-2026-12-01.md)。
+当前组件版本为 **1.3.11 / 3.1.23**（渲染核心 **5**）；基准记录见 [Rust 后端基准报告](PERF-RUST-2026-12-01.md) 与 [性能优化分批记录](PERF-2026-12-01.md)。
 
-- **Batch 1（已完成）**：渲染 1D 广播向量化与遮罩缓存、空事务/已检验目标去重、轻量 `.desktop` 主段解析、移除 `manifest.json` 死字段 `renders` 并改用紧凑 JSON。`verify.sh --quick` **19/19 PASS**（`Q19` 0 回归），`manifest.json` `502,012 → 186,546 B`，`--scheduled` no-op `272.7 ms / 72.2 MB`。
-- **Batch 2（已完成）**：`op_status` 去除 `gi` 依赖并合并 `systemctl show`（`93.6 → 62.5 ms`，RSS `36.1 → 23.7 MB`）；`scan` 增加 `effective_policy` 免去设置页 `preview` 子进程，`NamedProfiles` 复用首轮 `status`，`appsPage` 改 `48×48` 缩略图与搜索防抖，`uiCommon` 去除每帧 `add_tick_callback`。`verify.sh --quick` **19/19 PASS**，`test_gnome_loader_constructs_three_pages` **PASS**。
-- **Batch 3（已完成）**：`--scheduled` 新增 `fast-stamp.json` 零 `gi`/`PIL`/`NumPy` 快路径（`~696 ms / 73.8 MB → 67.6 ms / 23.1 MB`，systemd cgroup 峰值 `13.8 MB`）；`control.py` 延迟导入、`_apply_current` 去重构建、`engine.py` 缓存源码指纹、`indicator.js` 停用纯心跳唤醒。完整 `TMPDIR=/tmp bash tools/verify.sh` **21/21 PASS**（0 失败、0 跳过）。
+- **原生 Rust 后端（已完成）**：`backend-rs/` 全量实现协议 v1、纯 Rust XDG 解析、`resvg` + `fast_image_resize` + `rayon` 9 档并发渲染、事务与 `fast-stamp.json`；88 组现网图标冷扫描逐字段 0 差异对拍，Wall 提速 3.7×–9.2×、RSS 降低 55%–76%，`systemd` 空跑峰值 `3.0 MB / 17 ms`。
+- **光学面积平衡与 UI 打磨（已完成）**：凸包光学面积补偿（`CORE_VERSION = 5`）与 `83% / ±2% / 70%` 统一默认参数，修复 `plate-rounded` 管线，完善 Libadwaita 三页/预览弹窗/顶栏样式与中英文双语。
+- **Python 后端与前端 Batch 1–3（已完成）**：
+  - **Batch 1**：渲染 1D 广播向量化与遮罩缓存、空事务/已检验目标去重、轻量 `.desktop` 主段解析、移除 `manifest.json` 死字段 `renders` 并改用紧凑 JSON。
+  - **Batch 2**：`op_status` 去除 `gi` 依赖并合并 `systemctl show`、`scan` 增加 `effective_policy` 免去设置页 `preview` 子进程、`NamedProfiles` 复用首轮 `status`、`appsPage` 改 `48×48` 缩略图与搜索防抖、`uiCommon` 去除每帧 `add_tick_callback`。
+  - **Batch 3**：`--scheduled` 新增 `fast-stamp.json` 零 `gi`/`PIL`/`NumPy` 快路径、`control.py` 延迟导入、`_apply_current` 去重构建、`engine.py` 缓存源码指纹、`indicator.js` 停用纯心跳唤醒。
+- **全量回归**：完整 `TMPDIR=/tmp bash tools/verify.sh` **21/21 PASS**（0 失败、0 跳过；含 272 项 Python 单测、36 项 Rust 单测、`cargo clippy -D warnings` 零警告、16 组 Rust 黑盒 CLI 回归、`Q8`、`Q10`、`Q13`、`Q19`）。
 
 ## 1.3.10 / 3.1.22 发布验收（2026-11-23）
 

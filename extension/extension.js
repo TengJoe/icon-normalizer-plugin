@@ -21,12 +21,15 @@ export default class IconNormalizerExtension extends Extension {
         catch (error) { this.disable(); throw error; }
     }
 
+    get _controlPath() {
+        return controlPath();
+    }
+
     _enable() {
         this._generation = (this._generation ?? 0) + 1;
         this._requests = new RequestScope();
         this._settings = this.getSettings();
         initLanguage(this._settings, GLib.get_language_names());
-        this._controlPath = controlPath();
         this._pending = new Set();
         this._lastStatus = null;
         this._indicator = null;
@@ -123,7 +126,6 @@ export default class IconNormalizerExtension extends Extension {
         }
         this._pending?.clear();
         this._lastStatus = null;
-        this._controlPath = null;
     }
 
     _syncIndicator() {

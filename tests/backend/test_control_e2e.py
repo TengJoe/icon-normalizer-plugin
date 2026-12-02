@@ -121,7 +121,7 @@ class ControlE2E(unittest.TestCase):
         import subprocess
 
         proc = subprocess.run(
-            [sys.executable, "-m", "icon_normalizer", "--json"],
+            self.box.cli_cmd("--json"),
             input=json.dumps(request).encode(),
             capture_output=True, env=self.box.env(), timeout=60, check=False,
         )
@@ -132,7 +132,7 @@ class ControlE2E(unittest.TestCase):
         import subprocess
 
         proc = subprocess.run(
-            [sys.executable, "-m", "icon_normalizer", "--json"],
+            self.box.cli_cmd("--json"),
             input=b"not json at all",
             capture_output=True, env=self.box.env(), timeout=60, check=False,
         )

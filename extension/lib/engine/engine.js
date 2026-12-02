@@ -86,7 +86,7 @@ export function driveSliced(generator, sliceMs = 20) {
 
 // Shared rendering-core version; must match backend version.py CORE_VERSION.
 // tools/parity.py asserts the two engines derive identical fingerprints.
-const CORE_VERSION = '4';
+const CORE_VERSION = '5';
 
 /** Sort keys and join compactly, matching Python json.dumps(sort_keys=True,
  * ensure_ascii=False, separators=(",", ":")). */

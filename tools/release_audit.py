@@ -93,12 +93,22 @@ def inspect_archive(path: Path) -> dict:
         return {'archive': str(path), 'members': len(members), 'matches_source': matching}
 
 
+def _is_excluded_cache(parts: tuple[str, ...]) -> bool:
+    return (
+        '__pycache__' in parts
+        or '.mypy_cache' in parts
+        or '.pytest_cache' in parts
+        or any(parts[i:i + 2] == ('backend-rs', 'target') for i in range(len(parts) - 1))
+    )
+
+
 def inspect_tarball(path: Path) -> dict:
     expected = {}
     for name in PACKAGE_MEMBERS:
         root = PROJECT / name
         for source in (root.rglob('*') if root.is_dir() else [root]):
-            if source.is_file() and '__pycache__' not in source.parts and source.suffix != '.pyc':
+            rel_parts = source.relative_to(PROJECT).parts
+            if source.is_file() and source.suffix != '.pyc' and not _is_excluded_cache(rel_parts):
                 expected['icon-normalizer-plugin/' + source.relative_to(PROJECT).as_posix()] = source.read_bytes()
     with tarfile.open(path) as archive:
         members = [member for member in archive.getmembers() if not member.isdir()]

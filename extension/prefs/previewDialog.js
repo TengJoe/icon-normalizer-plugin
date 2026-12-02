@@ -46,20 +46,26 @@ export function openPreview(parent, group, {controlPath, settings, onRuleChanged
     });
     root.append(scrolled);
 
-    const content = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 16, margin_top: 16,
-        margin_bottom: 16, margin_start: 16, margin_end: 16});
+    const content = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 14, margin_top: 16,
+        margin_bottom: 16, margin_start: 20, margin_end: 20});
     scrolled.set_child(content);
 
-    const originalCard = _makeStage(t('原始图标素材'));
-    const proposedCard = _makeStage(t('归一化效果'));
-    const stages = adaptiveBox([originalCard.box, proposedCard.box], {spacing: 16, below: 540, window: parent, scope});
+    const originalCard = _makeStage(t('原图'));
+    const proposedCard = _makeStage(t('调整后'));
+    const stages = adaptiveBox([originalCard.box, proposedCard.box], {spacing: 14, below: 520, window: parent, scope});
+    for (const card of [originalCard.box, proposedCard.box])
+        card.get_parent()?.set_focusable(false);
     content.append(stages.widget);
 
     // size selector + background toggle
-    const controls = new Gtk.FlowBox({selection_mode: Gtk.SelectionMode.NONE,
-        column_spacing: 6, row_spacing: 6, min_children_per_line: 1,
-        max_children_per_line: 6, homogeneous: true,
-        css_classes: ['normalizer-filters']});
+    const useWrap = typeof Adw.WrapBox === 'function';
+    const controls = useWrap
+        ? new Adw.WrapBox({child_spacing: 6, line_spacing: 6, halign: Gtk.Align.CENTER,
+            css_classes: ['normalizer-filters']})
+        : new Gtk.FlowBox({selection_mode: Gtk.SelectionMode.NONE,
+            column_spacing: 6, row_spacing: 6, min_children_per_line: 1,
+            max_children_per_line: 6, homogeneous: false, halign: Gtk.Align.CENTER,
+            css_classes: ['normalizer-filters']});
     const sizeButtons = new Map();
     for (const size of PREVIEW_SIZES) {
         const button = new Gtk.ToggleButton({label: `${size}px`, css_classes: ['normalizer-filter']});
@@ -73,7 +79,8 @@ export function openPreview(parent, group, {controlPath, settings, onRuleChanged
             fetchPreview();
         });
         sizeButtons.set(size, button);
-        controls.insert(button, -1);
+        if (useWrap) controls.append(button);
+        else controls.insert(button, -1);
     }
     const backgroundButton = new Gtk.ToggleButton({
         icon_name: 'night-light-symbolic',
@@ -86,23 +93,23 @@ export function openPreview(parent, group, {controlPath, settings, onRuleChanged
         settings.set_string('preview-background', dialogState.background);
         _applyBackground();
     });
-    controls.insert(backgroundButton, -1);
+    if (useWrap) controls.append(backgroundButton);
+    else controls.insert(backgroundButton, -1);
     content.append(controls);
 
     // details
-    const details = new Adw.PreferencesGroup({title: t('详细分析数据')});
+    const details = new Adw.PreferencesGroup();
     const rowClass = new Adw.ActionRow({title: t('分类')});
     const rowAction = new Adw.ActionRow({title: t('处理动作')});
-    const rowPath = new Adw.ActionRow({title: t('源素材路径')});
+    const rowPath = new Adw.ActionRow({title: t('源文件'), use_markup: false});
     rowPath._normalizerDataProperties = ['subtitle'];
     rowPath.set_subtitle(group.source_path ?? '—');
     rowPath.set_tooltip_text(group.source_path ?? '—');
     rowPath.set_title_lines(1);
     rowPath.set_subtitle_lines(1);
-    const rowSuggest = new Adw.ActionRow({title: t('建议改为圆角底板'),
-        subtitle: t('该图标是满幅直角底板，在圆角图标网格中显得不协调。')});
-    const suggestButton = actionButton(t('改为圆角'), () => applyRounded(group));
-    suggestButton.set_hexpand(false);
+    const rowSuggest = new Adw.ActionRow({title: t('建议使用圆角底板'),
+        subtitle: t('原图为直角方形，改为圆角后更协调。')});
+    const suggestButton = actionButton(t('改为圆角'), () => applyRounded(group), {subtle: true});
     rowSuggest.add_suffix(suggestButton);
     details.add(rowSuggest);
     details.add(rowClass);
@@ -280,8 +287,8 @@ export function openPreview(parent, group, {controlPath, settings, onRuleChanged
 
     _syncControls();
     _applyBackground();
-    const handle = presentDialog(parent, t('{name} · 效果预览', {name: group.names?.[0] ?? group.icon_name}),
-        root, {width: 800, height: 700});
+    const handle = presentDialog(parent, group.names?.[0] ?? group.icon_name,
+        root, {width: 640, height: 600});
     const closedId = handle.widget.connect('closed', () => scope.close());
     scope.cleanup(() => handle.widget.disconnect(closedId));
     const close = handle.close;
@@ -297,7 +304,7 @@ export function openPreview(parent, group, {controlPath, settings, onRuleChanged
 function _makeStage(title) {
     const box = new Gtk.Box({
         orientation: Gtk.Orientation.VERTICAL,
-        spacing: 8,
+        spacing: 6,
         css_classes: ['preview-stage-card'],
         valign: Gtk.Align.START,
     });
@@ -328,18 +335,18 @@ function _makeStage(title) {
             errorLabel.set_text(message);
             stack.set_visible_child(errorLabel);
         },
-        setPicture(b64, ratioText, displaySize = 160) {
+        setPicture(b64, ratioText, displaySize = 104) {
             spinner.stop();
             const previous = stack.get_child_by_name('current-picture');
-            // Render <= 160 px sizes at 1:1 native scale inside a fixed slot so
-            // small sizes stay sharp instead of blurring up to 160 px.
+            // Render <= 104 px sizes at 1:1 native scale inside a compact fixed
+            // slot so small sizes stay sharp and all info rows stay visible.
             const slot = new Gtk.Box({
-                width_request: 160,
-                height_request: 160,
+                width_request: 104,
+                height_request: 104,
                 halign: Gtk.Align.CENTER,
                 valign: Gtk.Align.CENTER,
             });
-            const picture = pictureFromBase64(b64, Math.min(160, Math.max(32, displaySize)));
+            const picture = pictureFromBase64(b64, Math.min(104, Math.max(32, displaySize)));
             picture.set_halign(Gtk.Align.CENTER);
             picture.set_valign(Gtk.Align.CENTER);
             slot.append(picture);

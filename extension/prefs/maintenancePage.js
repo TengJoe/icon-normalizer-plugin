@@ -31,7 +31,7 @@ export class MaintenancePage {
         }));
 
         // ---- dashboard -------------------------------------------------
-        const dashboard = new Adw.PreferencesGroup({title: t('运行状态')});
+        const dashboard = new Adw.PreferencesGroup({title: t('当前状态')});
         // Persistent (not transient) notice: an inactive overlay means every
         // "applied" run is invisible on the desktop.
         this._themeNotice = noticeRow();
@@ -39,7 +39,11 @@ export class MaintenancePage {
         // Persistent notice when the last run had to drop manual rules.
         this._ruleNotice = noticeRow();
         dashboard.add(this._ruleNotice.row);
-        this._rowVersion = this._dashboardRow(t('后端版本'), '—', 'badge-keep', '_badgeVersion');
+        this._rowVersion = new Adw.ActionRow({title: t('后端版本')});
+        this._badgeVersion = new Gtk.Label({label: '—', valign: Gtk.Align.CENTER,
+            css_classes: ['dimmed']});
+        this._badgeVersion._normalizerUserText = true;
+        this._rowVersion.add_suffix(this._badgeVersion);
         this._rowTheme = this._dashboardRow(t('图标主题'), '', 'badge-keep', '_badgeTheme');
         this._rowTheme._normalizerDataProperties = ['subtitle'];
         this._rowManaged = this._dashboardRow(t('已管理图标'), '—', 'badge-keep', '_badgeManaged');
@@ -47,48 +51,53 @@ export class MaintenancePage {
         this._rowRev = new Adw.ActionRow({title: t('策略版本')});
         this._lblRev = new Gtk.Label({label: '—', valign: Gtk.Align.CENTER,
             ellipsize: 3, max_width_chars: 16, css_classes: ['mono-stat', 'dimmed']});
+        this._lblRev._normalizerUserText = true;
         this._rowRev.add_suffix(this._lblRev);
         dashboard.add(this._rowTheme);
         dashboard.add(this._rowManaged);
         dashboard.add(this._rowAuto);
         this._rowHealth = this._dashboardRow(t('后台健康'), t('状态未知'), 'badge-keep', '_badgeHealth');
         this._rowHealth._normalizerDataProperties = ['subtitle'];
-        this._healthDetails = actionButton(t('查看详情'), () => this._showHealthDetails());
-        this._healthDetails.set_hexpand(false);
+        this._healthDetails = actionButton(t('查看详情'), () => this._showHealthDetails(), {subtle: true});
         dashboard.add(this._rowHealth);
         this._rowHealthDetails = new Adw.ActionRow({title: t('故障详情'),
             subtitle: t('查看冲突文件与首次发生时间')});
         this._rowHealthDetails.add_suffix(this._healthDetails);
         dashboard.add(this._rowHealthDetails);
-        this._rowActions = new Adw.ActionRow({title: t('上次运行处理'),
-            subtitle: t('按图标统计的处理结果')});
+        this._rowActions = new Adw.ActionRow({title: t('处理分布')});
         this._rowActions._normalizerDataProperties = ['subtitle'];
         dashboard.add(this._rowActions);
         this._rowChecked = new Adw.ActionRow({title: t('最近检查成功')});
+        this._lblChecked = new Gtk.Label({label: '—', valign: Gtk.Align.CENTER,
+            css_classes: ['dimmed']});
+        this._lblChecked._normalizerUserText = true;
+        this._rowChecked.add_suffix(this._lblChecked);
         this._rowUpdated = new Adw.ActionRow({title: t('最近更新')});
-        this._rowChecked._normalizerDataProperties = ['subtitle'];
-        this._rowUpdated._normalizerDataProperties = ['subtitle'];
+        this._lblUpdated = new Gtk.Label({label: '—', valign: Gtk.Align.CENTER,
+            css_classes: ['dimmed']});
+        this._lblUpdated._normalizerUserText = true;
+        this._rowUpdated.add_suffix(this._lblUpdated);
         this.page.add(dashboard);
 
         // ---- actions ---------------------------------------------------
         this._btnScan = actionButton(t('立即检查'), () => this._scan());
-        this._btnApply = actionButton(t('仅重新渲染'), () => this._apply(false));
-        this._btnActivate = actionButton(t('应用并激活'), () => this._apply(true), {primary: true});
-        const actions = actionGroup(t('图标维护'), [this._btnScan, this._btnApply, this._btnActivate],
-            t('检查当前图标，或将归一化效果应用到桌面。'), {window: this._win, scope: this._scope});
+        this._btnApply = actionButton(t('重新生成'), () => this._apply(false));
+        this._btnActivate = actionButton(t('应用并生效'), () => this._apply(true), {primary: true});
+        const actions = actionGroup(t('常用操作'), [this._btnScan, this._btnApply, this._btnActivate],
+            '', {window: this._win, scope: this._scope});
         this._actionLayout = actions;
         this._opNotice = noticeRow();
         actions.group.add(this._opNotice.row);
         this.page.add(actions.group);
 
         // ---- integration switches --------------------------------------
-        const integration = new Adw.PreferencesGroup({title: t('自动维护与显示')});
+        const integration = new Adw.PreferencesGroup({title: t('自动化与界面')});
         this._autoRow = new Adw.SwitchRow({title: t('自动维护图标'),
-            subtitle: t('新安装或更新应用后自动处理图标。')});
+            subtitle: t('安装或更新应用后自动统一图标')});
         this._setAuto = bindSwitch(this._autoRow, active => this._setAutomation(active));
         integration.add(this._autoRow);
         this._followRow = new Adw.SwitchRow({title: t('跟随图标主题'),
-            subtitle: t('切换到已安装的图标主题后，保留规则并自动激活统一图标。需开启自动维护。')});
+            subtitle: t('切换系统图标主题时自动跟随（需开启自动维护）')});
         this._setFollow = bindSwitch(this._followRow, async enabled => {
             this._followRow.set_sensitive(false);
             const response = await call(this._controlPath, 'theme.follow', {enabled}, this._scope);
@@ -99,7 +108,7 @@ export class MaintenancePage {
         integration.add(this._followRow);
 
         this._panelRow = new Adw.SwitchRow({title: t('显示顶栏按钮'),
-            subtitle: t('在顶栏快速查看状态和执行操作。')});
+            subtitle: t('在系统顶栏显示快捷入口')});
         this._setPanel = bindSwitch(this._panelRow, active => {
             this._settings.set_boolean('show-panel-indicator', active);
             toast(this._win, active ? t('顶栏指示器已开启') : t('顶栏指示器已关闭'));
@@ -107,7 +116,7 @@ export class MaintenancePage {
         this._setPanel(this._settings.get_boolean('show-panel-indicator'));
         integration.add(this._panelRow);
         this._notifyRow = new Adw.SwitchRow({title: t('规则失效时通知我'),
-            subtitle: t('顶栏指示器发现规则不再匹配源图时发送一次桌面通知。')});
+            subtitle: t('源图标变化导致手动规则失效时提醒')});
         this._setNotify = bindSwitch(this._notifyRow, active =>
             this._settings.set_boolean('notify-rule-warnings', active));
         this._setNotify(this._settings.get_boolean('notify-rule-warnings'));
@@ -128,23 +137,29 @@ export class MaintenancePage {
         this.page.add(integration);
 
         // ---- danger zone ------------------------------------------------
-        const danger = new Adw.PreferencesGroup({title: t('恢复原样')});
+        const danger = new Adw.PreferencesGroup({title: t('还原')});
         const revertRow = new Adw.ActionRow({
-            title: t('还原桌面图标'),
-            subtitle: t('移除生成的图标，恢复原始图标和主题。'),
+            title: t('恢复原始图标'),
+            subtitle: t('移除统一图标并切回原主题'),
         });
         this._btnRevert = actionButton(t('还原'), () => this._confirmRevert(), {destructive: true});
         this._btnRevert.set_hexpand(false);
         revertRow.add_suffix(this._btnRevert);
         danger.add(revertRow);
         this.page.add(danger);
+
         this._about = new About(this._win);
-        const diagnostics = new Adw.PreferencesGroup({title: t('系统与诊断')});
-        diagnostics.add(this._rowChecked);
-        diagnostics.add(this._rowUpdated);
-        diagnostics.add(this._rowVersion);
-        diagnostics.add(this._rowRev);
-        this.page.add(diagnostics);
+        const diagnosticsGroup = new Adw.PreferencesGroup();
+        const diagnostics = new Adw.ExpanderRow({
+            title: t('诊断与版本'),
+            subtitle: t('查看检查时间、后端版本与策略指纹'),
+        });
+        diagnostics.add_row(this._rowChecked);
+        diagnostics.add_row(this._rowUpdated);
+        diagnostics.add_row(this._rowVersion);
+        diagnostics.add_row(this._rowRev);
+        diagnosticsGroup.add(diagnostics);
+        this.page.add(diagnosticsGroup);
         this.page.add(this._about.group);
     }
 
@@ -161,12 +176,18 @@ export class MaintenancePage {
 
     _showRuleWarnings() {
         const warnings = this._ruleWarnings ?? [];
-        const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 12,
-            margin_top: 12, margin_bottom: 12, margin_start: 12, margin_end: 12});
+        const root = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 0});
+        root.append(new Adw.HeaderBar());
+        const scroll = new Gtk.ScrolledWindow({
+            hscrollbar_policy: Gtk.PolicyType.NEVER,
+            vexpand: true,
+        });
+        const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 14,
+            margin_top: 18, margin_bottom: 18, margin_start: 20, margin_end: 20});
         if (!warnings.length) {
-            box.append(new Gtk.Label({label: t('没有失效的图标规则。')}));
+            box.append(new Gtk.Label({label: t('没有失效的图标规则。'), css_classes: ['dimmed']}));
         } else {
-            const group = new Adw.PreferencesGroup({title: t('失效的图标规则')});
+            const group = new Adw.PreferencesGroup();
             for (const warning of warnings) {
                 const fallback = String(warning.icon_name ?? '').split('/').pop();
                 const name = warning.names?.[0] ?? fallback ?? '—';
@@ -175,14 +196,15 @@ export class MaintenancePage {
                 if (detail.actual_sha256) parts.push(`${String(detail.actual_sha256).slice(0, 12)}…`);
                 const row = new Adw.ActionRow({title: name, subtitle: parts.filter(Boolean).join(' · '),
                     subtitle_lines: 2});
-                const resetBtn = actionButton(t('重置为自动'), () => this._resetRule(warning, row));
-                resetBtn.set_hexpand(false);
+                const resetBtn = actionButton(t('重置为自动'), () => this._resetRule(warning, row), {subtle: true});
                 row.add_suffix(resetBtn);
                 group.add(row);
             }
             box.append(group);
         }
-        presentDialog(this._win, t('失效的图标规则'), box, {width: 640, height: 460});
+        scroll.set_child(box);
+        root.append(scroll);
+        presentDialog(this._win, t('失效的图标规则'), root, {width: 600, height: 440});
     }
 
     async _resetRule(warning, row) {
@@ -265,8 +287,12 @@ export class MaintenancePage {
         this._rowActions.set_subtitle(actions
             ? (Number.isFinite(files) ? `${actions} · ${t('文件改动 {count} 项', {count: files})}` : actions)
             : '—');
-        this._rowChecked.set_subtitle(s.last_check_at ? formatAppliedTime(s.last_check_at) : '—');
-        this._rowUpdated.set_subtitle(s.last_apply_at ? formatAppliedTime(s.last_apply_at) : t('暂无更新记录'));
+        const checkedText = s.last_check_at ? formatAppliedTime(s.last_check_at) : '—';
+        const updatedText = s.last_apply_at ? formatAppliedTime(s.last_apply_at) : t('暂无更新记录');
+        if (this._lblChecked) this._lblChecked.set_text(checkedText);
+        else this._rowChecked.set_subtitle(checkedText);
+        if (this._lblUpdated) this._lblUpdated.set_text(updatedText);
+        else this._rowUpdated.set_subtitle(updatedText);
         // Badge widths stay uniform: short words only; details live in subtitles.
         this._rowTheme.set_subtitle(s.active_theme ?? t('未知主题'));
         this._rowTheme.set_tooltip_text(t('图标素材来源：{theme}', {theme: s.source_theme ?? t('未知主题')}));

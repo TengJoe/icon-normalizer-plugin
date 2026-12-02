@@ -76,6 +76,7 @@ export class Indicator {
             const key = this._label('', 'normalizer-meta-key');
             key.x_expand = false;
             const value = this._label('', 'normalizer-meta-value');
+            value.x_align = Clutter.ActorAlign.END;
             value.clutter_text.set_line_alignment(Pango.Alignment.RIGHT);
             row.add_child(key); row.add_child(value); body.add_child(row);
             return {key, value};
@@ -88,7 +89,7 @@ export class Indicator {
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         this._checkItem = new PopupMenu.PopupImageMenuItem('', 'view-refresh-symbolic');
         this._checkItem.connect('activate', () => this._requestRefresh('scan'));
-        this._applyItem = new PopupMenu.PopupImageMenuItem('', 'emblem-ok-symbolic');
+        this._applyItem = new PopupMenu.PopupImageMenuItem('', 'object-select-symbolic');
         this._applyItem.connect('activate', () => this._requestRefresh('apply'));
         this.menu.addMenuItem(this._checkItem);
         this.menu.addMenuItem(this._applyItem);

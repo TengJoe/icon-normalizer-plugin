@@ -37,11 +37,11 @@ export class RulesPage {
             title: t('规则'), icon_name: 'preferences-other-symbolic',
         }));
         this._core = new Adw.PreferencesGroup({
-            title: t('视觉参数'), description: t('正在读取已保存的参数…'),
+            title: t('图标尺寸'), description: t('正在读取…'),
         });
-        this._targetSpin = this._spin(t('目标视觉占比'), t('图标主体在画布中所占的比例'), 50, 98, 83);
-        this._deadbandSpin = this._spin(t('允许偏差'), t('目标附近的图标保持原样，单位为百分点'), 0, 10, 2);
-        this._innerSpin = this._spin(t('裸 Logo 内层占比'), t('补底板时，Logo 在底板中的比例'), 40, 95, 70);
+        this._targetSpin = this._spin(t('图标大小占比'), t('图标在格子中所占比例'), 50, 98, 83);
+        this._deadbandSpin = this._spin(t('容差范围'), t('接近目标时保持原样（百分点）'), 0, 10, 2);
+        this._innerSpin = this._spin(t('底板内 Logo 大小'), t('补底板时，Logo 在底板中的占比'), 40, 95, 70);
         this._spins = [this._targetSpin, this._deadbandSpin, this._innerSpin];
         for (const spin of this._spins) {
             this._core.add(spin);
@@ -57,18 +57,17 @@ export class RulesPage {
         // reachable above the fold even when many per-icon rules exist.
         this._saveApply = actionButton(t('保存并应用'), () => this._save(true), {primary: true});
         this._saveOnly = actionButton(t('仅保存'), () => this._save(false));
-        const actions = actionGroup(t('保存修改'), [this._saveApply, this._saveOnly], '',
+        const actions = actionGroup('', [this._saveApply, this._saveOnly], '',
             {window: this._win, scope: this._scope});
         this._actionLayout = actions;
         this._notice = noticeRow();
         actions.group.add(this._notice.row);
         this.page.add(actions.group);
 
-        const presets = new Adw.PreferencesGroup({title: t('常用方案'),
-            description: t('选择方案填入参数，再保存生效。')});
+        const presets = new Adw.PreferencesGroup({title: t('预设方案')});
         for (const preset of PRESETS) {
             const row = new Adw.ActionRow({title: t(preset.label), subtitle: t(preset.detail)});
-            const button = actionButton(t('使用方案'), () => {
+            const button = actionButton(t('选用'), () => {
                 this._resyncFromPolicy({target: preset.target / 100,
                     deadband: preset.deadband / 100, inner: preset.inner / 100});
                 this._dirty = true;
@@ -76,8 +75,7 @@ export class RulesPage {
                 this._core.set_description(t('已选 {preset}，保存后生效。', {preset: t(preset.label)}));
                 this._sensitivity();
                 this._notice.hide();
-            });
-            button.set_hexpand(false);
+            }, {subtle: true});
             row.add_suffix(button);
             this._presetButtons.push(button);
             presets.add(row);
@@ -96,8 +94,7 @@ export class RulesPage {
         });
         this.page.add(this._profiles.group);
 
-        this._ruleGroup = new Adw.PreferencesGroup({title: t('逐图标规则'),
-            description: t('列出所有手动或已复核的分类，可直接改类别或重置为自动。')});
+        this._ruleGroup = new Adw.PreferencesGroup({title: t('单独设置的图标')});
         this.page.add(this._ruleGroup);
         this._ruleRows = [];
     }
@@ -133,8 +130,8 @@ export class RulesPage {
         this._ruleRows = [];
         const manual = groups.filter(g => ['user', 'reviewed'].includes(g.classification_origin));
         if (!manual.length) {
-            const empty = new Adw.ActionRow({title: t('暂无逐图标规则'),
-                subtitle: t('在应用页打开预览并选择分类后，规则会出现在这里。')});
+            const empty = new Adw.ActionRow({title: t('暂无单独规则'),
+                subtitle: t('在「应用图标」页点开任意图标预览，可单独调整分类或跳过。')});
             this._ruleGroup.add(empty);
             this._ruleRows.push(empty);
             return;
@@ -148,7 +145,7 @@ export class RulesPage {
 
     _ruleRow(group) {
         const name = (group.names ?? [group.icon_name])[0] ?? '—';
-        const row = new Adw.ActionRow({title: name,
+        const row = new Adw.ActionRow({title: name, use_markup: false,
             subtitle: t('{cls} · {origin}', {
                 cls: t(CLASSIFICATION_LABELS[group.classification] ?? group.classification ?? '—'),
                 origin: t(ruleOriginLabel(group) || '自动')})});
@@ -161,8 +158,7 @@ export class RulesPage {
             const cls = CLASS_CHOICES[dropdown.get_selected()];
             if (cls && cls !== group.classification) this._applyClass(group, cls, row, dropdown);
         });
-        const reset = actionButton(t('重置'), () => this._resetRule(group, row));
-        reset.set_hexpand(false);
+        const reset = actionButton(t('重置'), () => this._resetRule(group, row), {subtle: true});
         row.add_suffix(dropdown);
         row.add_suffix(reset);
         return row;

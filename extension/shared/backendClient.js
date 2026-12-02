@@ -80,7 +80,9 @@ export class RequestScope {
 
 export function controlArgv(controlPath) {
     // Fixed argv; the request itself never carries executable paths.
-    return ['/usr/bin/python3', controlPath, '--json'];
+    if (controlPath && controlPath.endsWith('.py'))
+        return ['/usr/bin/python3', controlPath, '--json'];
+    return [controlPath, '--json'];
 }
 
 function fail(requestId, operation, code, message, retryable = false, timedOut = false,
@@ -100,6 +102,10 @@ function fail(requestId, operation, code, message, retryable = false, timedOut =
 }
 
 export function controlPath() {
+    const native = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'libexec',
+        'icon-normalizer', 'control']);
+    if (Gio.File.new_for_path(native).query_exists(null))
+        return native;
     return GLib.build_filenamev([GLib.get_home_dir(), '.local', 'libexec',
         'icon-normalizer', 'control.py']);
 }
@@ -112,15 +118,17 @@ export function controlPath() {
  * @param {object} args operation arguments (validated server-side)
  * @returns {Promise<object>} a response envelope (never rejects)
  */
-export function call(controlPath, operation, args, scope = null) {
+export function call(controlPathOrFn, operation, args, scope = null) {
     return new Promise(resolve => {
         const requestId = `ui-${GLib.uuid_string_random()}`;
         if (scope?.closed) {
             resolve(fail(requestId, operation, 'TIMEOUT', t('窗口已关闭')));
             return;
         }
-        if (!controlPath ||
-            !Gio.File.new_for_path(controlPath).query_exists(null)) {
+        const resolvedPath = typeof controlPathOrFn === 'function'
+            ? controlPathOrFn() : controlPathOrFn;
+        if (!resolvedPath ||
+            !Gio.File.new_for_path(resolvedPath).query_exists(null)) {
             resolve(fail(requestId, operation, 'NOT_INSTALLED', t('后台尚未安装，请安装配套服务。')));
             return;
         }
@@ -139,7 +147,7 @@ export function call(controlPath, operation, args, scope = null) {
                     Gio.SubprocessFlags.STDOUT_PIPE |
                     Gio.SubprocessFlags.STDERR_PIPE,
             });
-            sub = launcher.spawnv(controlArgv(controlPath));
+            sub = launcher.spawnv(controlArgv(resolvedPath));
         } catch (err) {
             logError(err, 'icon-normalizer: spawn failed');
             resolve(fail(requestId, operation, 'SPAWN_FAILED', String(err)));

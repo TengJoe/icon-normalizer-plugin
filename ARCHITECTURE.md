@@ -1,12 +1,12 @@
 # Icon Normalizer 架构说明
 
-本文说明候选扩展 **1.1.8**、后台 **3.1.6** 的工程结构。架构沿用 3.0 重构的进程隔离与事务设计，并加入自定义方案、主题跟随和中英文界面。
+本文说明当前扩展 **1.3.11**、后台 **3.1.23**（渲染核心 **5**）的工程结构。架构沿用进程隔离与事务设计，自 1.3.11 起默认优先使用纯 Rust 原生后端（`backend-rs/`），无 Rust 工具链时自动回退 Python 后端，并内置光学面积平衡、自定义方案、主题跟随与中英文界面。
 
 [使用说明](README.md) · [协议规范](PROTOCOL.md) · [架构决策记录](docs/README.md#架构决策记录--architecture-decision-records)
 
 ## 1. 系统总览
 
-Shell 扩展、设置窗口和 Python 后台分别运行。Shell 使用 GJS 与 St，设置窗口使用 GJS、GTK 4 与 Libadwaita，后台使用 Python、GTK 3 与 GdkPixbuf。
+Shell 扩展、设置窗口和独立后端分别运行。Shell 使用 GJS 与 St，设置窗口使用 GJS、GTK 4 与 Libadwaita，后端默认使用原生 Rust 二进制（`resvg` / `fast_image_resize` / `rayon`，零 Python / GTK 3 运行期依赖），无 Rust 编译环境时自动回退至 Python（GTK 3 / GdkPixbuf / Pillow / NumPy）。
 
 ```text
 GNOME Shell                         设置窗口（独立 GJS 进程）
@@ -16,7 +16,8 @@ GJS / St                            GTK 4 / Libadwaita
          └────── shared/backendClient.js ──────────┘
                             │ Gio.Subprocess：固定 argv + JSON stdin
                             ▼
-Python 后台：control.py --json       systemd：control.py --scheduled
+原生 Rust 后端：control --json        systemd：control --scheduled
+（自动回退 Python control.py）
                             │                    │
                             └────── control.handle() / worker ──────┐
                                                                    │
@@ -37,7 +38,8 @@ Python 后台：control.py --json       systemd：control.py --scheduled
 
 | 目录或文件 | 职责 |
 | --- | --- |
-| `backend/control.py` | 已安装后台入口，转发至 `icon_normalizer.control` |
+| `backend-rs/` | 原生 Rust 控制与渲染后端（默认编译至 `~/.local/libexec/icon-normalizer/control`） |
+| `backend/control.py` | Python 兼容后台入口，转发至 `icon_normalizer.control` |
 | `backend/icon_normalizer/control.py` | 14 项操作的路由、锁序、恢复与调度 |
 | `backend/icon_normalizer/protocol.py` | 请求解析、参数校验、响应信封 |
 | `backend/icon_normalizer/version.py` | 后台、协议与渲染版本常量 |
@@ -127,7 +129,7 @@ Python 后台：control.py --json       systemd：control.py --scheduled
 
 文件事务提交后，按请求决定是否激活 `DockNormalized`。激活需要日志前置与读回确认，结果写入运行记录。
 
-标准参数为 88% 目标占比、±2 个百分点容差和 72% Logo 内层占比。输出尺寸固定为 `16 / 24 / 32 / 48 / 64 / 96 / 128 / 256 / 512 px`。
+标准参数为 **83%** 目标占比、±2 个百分点容差和 **70%** Logo 内层占比（引入基于凸包填充度的光学面积平衡）。输出尺寸固定为 `16 / 24 / 32 / 48 / 64 / 96 / 128 / 256 / 512 px`。
 
 ### 自定义方案与主题迁移
 

@@ -7,7 +7,7 @@ After=icon-index-guard.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 @CONTROL@ --scheduled
+ExecStart=@CONTROL_EXEC@ --scheduled
 # A run skipped because the UI or another worker held sync.lock exits with
 # EXIT_BUSY (3). That is a normal outcome for a timer/path trigger — the next
 # trigger retries — so systemd must not record it as a unit failure.
